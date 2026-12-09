@@ -5,10 +5,17 @@
   "type": "module",
   "scripts": {
     "typecheck": "tsc --noEmit",
-    "test": "vitest run",
+    "test": "vitest run --exclude tests/integration/**",
+    "test:integration": "vitest run tests/integration",
     "sandbox": "tsx src/sandbox.ts"
   },
   "dependencies": {
-    "@watchtower/shared": "0.1.0"
+    "@watchtower/shared": "0.1.0",
+    "dotenv": "18.0.10",
+    "pg": "8.23.1",
+    "zod": "4.6.7"
+  },
+  "devDependencies": {
+    "@types/pg": "8.23.1"
   }
 }

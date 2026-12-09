@@ -1,5 +1,4 @@
-export const WATCHTOWER_VERSION = '0.1.0';
-
-export function getPackageIdentity(): string {
-  return `@watchtower/shared@${WATCHTOWER_VERSION}`;
-}
+export * from './constants.js';
+export * from './enums.js';
+export * from './event.js';
+export * from './settings.js';

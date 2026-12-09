@@ -19,30 +19,38 @@ async function main(): Promise<void> {
 
   const migrationsDir = path.resolve(currentDir, '../migrations');
   const pool = new Pool({ connectionString: databaseUrl });
+  const client = await pool.connect();
 
   try {
-    const applied = await migrateUp(pool, migrationsDir);
-    const afterUp = await pool.query<{ tbl: string | null }>(
-      "SELECT to_regclass('public.watchtower_foundation_check') AS tbl",
+    await client.query('DROP SCHEMA IF EXISTS sandbox_mig_check CASCADE');
+    await client.query('CREATE SCHEMA sandbox_mig_check');
+    await client.query('SET search_path TO sandbox_mig_check');
+
+    const applied = await migrateUp(client, migrationsDir);
+    const afterUp = await client.query<{ tbl: string | null }>(
+      "SELECT to_regclass('sandbox_mig_check.events') AS tbl",
     );
-    const reverted = await migrateDown(pool, migrationsDir, 1);
-    const afterDown = await pool.query<{ tbl: string | null }>(
-      "SELECT to_regclass('public.watchtower_foundation_check') AS tbl",
+    const reverted = await migrateDown(client, migrationsDir, applied.length);
+    const afterDown = await client.query<{ tbl: string | null }>(
+      "SELECT to_regclass('sandbox_mig_check.events') AS tbl",
     );
 
     console.log(
       JSON.stringify(
         {
           applied,
-          tableAfterUp: afterUp.rows[0]?.tbl ?? null,
+          eventsTableAfterUp: afterUp.rows[0]?.tbl ?? null,
           reverted,
-          tableAfterDown: afterDown.rows[0]?.tbl ?? null,
+          eventsTableAfterDown: afterDown.rows[0]?.tbl ?? null,
         },
         null,
         2,
       ),
     );
   } finally {
+    await client.query('SET search_path TO public');
+    await client.query('DROP SCHEMA IF EXISTS sandbox_mig_check CASCADE');
+    client.release();
     await pool.end();
   }
 }
