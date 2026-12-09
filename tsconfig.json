@@ -1,0 +1,13 @@
+{
+  "files": [],
+  "references": [
+    { "path": "./packages/shared" },
+    { "path": "./packages/sdk" },
+    { "path": "./packages/firebase-ext" },
+    { "path": "./apps/api" },
+    { "path": "./apps/dashboard" },
+    { "path": "./apps/demo-victim" },
+    { "path": "./tools/simulator" },
+    { "path": "./infra" }
+  ]
+}

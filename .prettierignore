@@ -1,0 +1,8 @@
+node_modules
+dist
+build
+coverage
+.firebase
+PRD.md
+*.log
+package-lock.json
