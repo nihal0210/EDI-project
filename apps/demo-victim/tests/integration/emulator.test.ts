@@ -10,11 +10,13 @@ import { Pool } from 'pg';
 import { describe, expect, it } from 'vitest';
 import {
   buildApp,
+  BullMqEventQueue,
   createPgRepositories,
   encryptSecret,
   FixtureResolver,
   generateApiKey,
   generateProjectHmacSecret,
+  GraphService,
   LiveHealthChecker,
   parseEncryptionKey,
   RedisRateLimiter,
@@ -66,6 +68,12 @@ describe('Phase 3: Demo app + Firebase Auth Emulator + Watchtower SDK + PostgreS
       prefix: keyPair.prefix,
     });
 
+    const eventQueue = new BullMqEventQueue({
+      redisUrl,
+      repos,
+      queueName: `wt-demo-emu-${Date.now().toString()}`,
+    });
+
     const apiApp = buildApp({
       repos,
       geoResolver: new FixtureResolver(),
@@ -73,6 +81,9 @@ describe('Phase 3: Demo app + Firebase Auth Emulator + Watchtower SDK + PostgreS
       healthChecker: new LiveHealthChecker(pool, redis),
       encryptionKey: encKey,
       nodeEnv: 'development',
+      onEventStored: async (ev) => {
+        await eventQueue.enqueue({ projectId: ev.project_id, eventId: ev.id });
+      },
     });
     const apiAddress = await apiApp.listen({ port: 0, host: '127.0.0.1' });
 
@@ -148,10 +159,29 @@ describe('Phase 3: Demo app + Firebase Auth Emulator + Watchtower SDK + PostgreS
       const loginEv = storedEvents.find((e) => e.type === 'login_success');
       expect(loginEv?.device_id).toBe(devices[0]?.id);
       expect(loginEv?.session_id).toBe(sessions[0]?.id);
+
+      // Phase 4 integration: verify BullMQ worker built USER, SESSION, DEVICE, IP nodes and edges
+      await eventQueue.waitForIdle(5000);
+      const graphService = new GraphService(repos);
+      const graphSnap = await graphService.getGraphAt(project.id, new Date(Date.now() + 60_000));
+      expect(graphSnap.nodes.some((n) => n.type === 'USER' && n.label === 'alice')).toBe(true);
+      expect(graphSnap.nodes.some((n) => n.type === 'SESSION')).toBe(true);
+      expect(graphSnap.nodes.some((n) => n.type === 'DEVICE')).toBe(true);
+      expect(graphSnap.nodes.some((n) => n.type === 'IP')).toBe(true);
+      expect(graphSnap.edges.map((e) => e.relation)).toEqual(
+        expect.arrayContaining([
+          'MONITORS',
+          'HAS_SESSION',
+          'USES_DEVICE',
+          'BOUND_TO_IP',
+          'OBSERVED_AT',
+        ]),
+      );
     } finally {
       await wtClient.shutdown();
       await deleteApp(clientApp);
       await deleteAdminApp(adminApp);
+      await eventQueue.close();
       await apiApp.close();
       await pool.query('DELETE FROM projects WHERE id = $1', [project.id]);
       await redis.quit();

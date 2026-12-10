@@ -112,6 +112,7 @@ export interface EntitiesRepository {
     ua_device_class?: string | null;
   }): Promise<DeviceRow>;
   getDeviceByKey(projectId: string, userId: string, deviceKey: string): Promise<DeviceRow | null>;
+  listDevices(projectId: string): Promise<DeviceRow[]>;
   listDevicesByUser(projectId: string, userId: string): Promise<DeviceRow[]>;
 
   upsertSession(input: {
@@ -125,6 +126,7 @@ export interface EntitiesRepository {
     ended_at?: Date | null;
   }): Promise<SessionRow>;
   getSessionByKey(projectId: string, sessionKey: string): Promise<SessionRow | null>;
+  listSessions(projectId: string): Promise<SessionRow[]>;
   listSessionsByUser(projectId: string, userId: string): Promise<SessionRow[]>;
 
   upsertIpEntity(input: {
@@ -185,6 +187,7 @@ export interface InsertEventResult {
 export interface EventsRepository {
   ensurePartition(ts: Date): Promise<string>;
   insertEvent(input: InsertEventInput): Promise<InsertEventResult>;
+  getEventById(projectId: string, id: string): Promise<EventRow | null>;
   getEventByEventId(projectId: string, eventId: string): Promise<EventRow | null>;
   listEvents(
     projectId: string,
@@ -249,6 +252,7 @@ export interface DetectionRepository {
     reasons: RiskReason[];
   }): Promise<RiskSnapshotRow>;
   listRiskSnapshots(projectId: string, userId: string, limit?: number): Promise<RiskSnapshotRow[]>;
+  listLatestRiskSnapshotsAt(projectId: string, at: Date): Promise<RiskSnapshotRow[]>;
 
   createAlert(input: {
     id?: string;

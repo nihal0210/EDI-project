@@ -1,0 +1,48 @@
+[
+  {
+    "event_id": "10000000-0000-4000-8000-000000000001",
+    "type": "login_success",
+    "timestamp": "2026-12-10T10:00:00.000Z",
+    "external_uid": "alice",
+    "session_id": "sess-alice-1",
+    "device_id": "dev-alice-laptop",
+    "status": "ok",
+    "source": "sdk",
+    "debug_ip": "203.0.113.10"
+  },
+  {
+    "event_id": "10000000-0000-4000-8000-000000000002",
+    "type": "content_play",
+    "timestamp": "2026-12-10T10:05:00.000Z",
+    "external_uid": "alice",
+    "session_id": "sess-alice-1",
+    "device_id": "dev-alice-laptop",
+    "resource": "course42/video1",
+    "status": "ok",
+    "source": "sdk",
+    "debug_ip": "203.0.113.10"
+  },
+  {
+    "event_id": "10000000-0000-4000-8000-000000000003",
+    "type": "login_success",
+    "timestamp": "2026-12-10T10:10:00.000Z",
+    "external_uid": "bob",
+    "session_id": "sess-bob-1",
+    "device_id": "dev-bob-phone",
+    "status": "ok",
+    "source": "sdk",
+    "debug_ip": "198.51.100.10"
+  },
+  {
+    "event_id": "10000000-0000-4000-8000-000000000004",
+    "type": "resource_access",
+    "timestamp": "2026-12-10T10:15:00.000Z",
+    "external_uid": "bob",
+    "session_id": "sess-bob-1",
+    "device_id": "dev-bob-phone",
+    "resource": "config/settings",
+    "status": "ok",
+    "source": "sdk",
+    "debug_ip": "198.51.100.10"
+  }
+]

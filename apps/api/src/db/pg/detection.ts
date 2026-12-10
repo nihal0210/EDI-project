@@ -186,6 +186,17 @@ export class PgDetectionRepository implements DetectionRepository {
     return res.rows.map((r) => mapSnapshotRow(r as Record<string, unknown>));
   }
 
+  public async listLatestRiskSnapshotsAt(projectId: string, at: Date): Promise<RiskSnapshotRow[]> {
+    const res = await this.pool.query(
+      `SELECT DISTINCT ON (user_id) *
+       FROM risk_snapshots
+       WHERE project_id = $1 AND ts <= $2::timestamptz
+       ORDER BY user_id, ts DESC, created_at DESC`,
+      [projectId, at.toISOString()],
+    );
+    return res.rows.map((r) => mapSnapshotRow(r as Record<string, unknown>));
+  }
+
   public async createAlert(input: {
     id?: string;
     project_id: string;

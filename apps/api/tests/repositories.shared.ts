@@ -414,14 +414,17 @@ export function defineRepositoryContractTests(
           await repos.entities.updateMonitoredUserRisk(projectB.id, userA.id, 90, 'CRITICAL'),
         ).toBeNull();
         expect(await repos.entities.getDeviceByKey(projectB.id, userA.id, 'dev-shared')).toBeNull();
+        expect(await repos.entities.listDevices(projectB.id)).toEqual([]);
         expect(await repos.entities.listDevicesByUser(projectB.id, userA.id)).toEqual([]);
         expect(await repos.entities.getSessionByKey(projectB.id, 'sess-shared')).toBeNull();
+        expect(await repos.entities.listSessions(projectB.id)).toEqual([]);
         expect(await repos.entities.listSessionsByUser(projectB.id, userA.id)).toEqual([]);
         expect(await repos.entities.getIpEntityByHash(projectB.id, 'ip-hash-shared')).toBeNull();
         expect(await repos.entities.listIpEntities(projectB.id)).toEqual([]);
         expect(await repos.entities.getResourceByName(projectB.id, 'finance/report')).toBeNull();
         expect(await repos.entities.listResources(projectB.id)).toEqual([]);
 
+        expect(await repos.events.getEventById(projectB.id, evA.event.id)).toBeNull();
         expect(await repos.events.getEventByEventId(projectB.id, eventIdA)).toBeNull();
         expect(await repos.events.listEvents(projectB.id)).toEqual([]);
         expect(await repos.events.countEventsByType(projectB.id)).toEqual({});
@@ -431,6 +434,7 @@ export function defineRepositoryContractTests(
         expect(await repos.detection.listActiveSignals(projectB.id, userA.id, t0, 360)).toEqual([]);
         expect(await repos.detection.listSignals(projectB.id)).toEqual([]);
         expect(await repos.detection.listRiskSnapshots(projectB.id, userA.id)).toEqual([]);
+        expect(await repos.detection.listLatestRiskSnapshotsAt(projectB.id, t0)).toEqual([]);
         expect(await repos.detection.getAlertById(projectB.id, alertA.id)).toBeNull();
         expect(await repos.detection.listAlerts(projectB.id)).toEqual([]);
         expect(

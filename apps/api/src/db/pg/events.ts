@@ -123,6 +123,15 @@ export class PgEventsRepository implements EventsRepository {
     }
   }
 
+  public async getEventById(projectId: string, id: string): Promise<EventRow | null> {
+    const res = await this.pool.query(
+      'SELECT * FROM events WHERE project_id = $1 AND id = $2 LIMIT 1',
+      [projectId, id],
+    );
+    const row = res.rows[0] as Record<string, unknown> | undefined;
+    return row ? mapEventRow(row) : null;
+  }
+
   public async getEventByEventId(projectId: string, eventId: string): Promise<EventRow | null> {
     const res = await this.pool.query(
       'SELECT * FROM events WHERE project_id = $1 AND event_id = $2 LIMIT 1',

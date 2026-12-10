@@ -10,6 +10,7 @@ import { createPgRepositories } from './db/index.js';
 import { createGeoResolver } from './enrichment/geo.js';
 import { LiveHealthChecker } from './health.js';
 import { RedisRateLimiter } from './ingestion/rateLimit.js';
+import { BullMqEventQueue } from './pipeline/queue.js';
 
 function loadRootEnv(): void {
   const currentDir = path.dirname(fileURLToPath(import.meta.url));
@@ -39,6 +40,7 @@ export async function startServerFromEnv(): Promise<{
     process.env['MAXMIND_DB_PATH'],
   );
   const rateLimiter = new RedisRateLimiter(redis);
+  const eventQueue = new BullMqEventQueue({ redisUrl, repos });
   const healthChecker = new LiveHealthChecker(pool, redis, process.env['ML_SERVICE_URL']);
   const encryptionKey = parseEncryptionKey(encKeyHex);
   const nodeEnv = process.env['NODE_ENV'] ?? 'development';
@@ -52,6 +54,9 @@ export async function startServerFromEnv(): Promise<{
     encryptionKey,
     nodeEnv,
     logger: true,
+    onEventStored: async (event) => {
+      await eventQueue.enqueue({ projectId: event.project_id, eventId: event.id });
+    },
   });
 
   const address = await app.listen({ port, host: '0.0.0.0' });
@@ -59,6 +64,7 @@ export async function startServerFromEnv(): Promise<{
     address,
     close: async () => {
       await app.close();
+      await eventQueue.close();
       await redis.quit();
       await pool.end();
     },

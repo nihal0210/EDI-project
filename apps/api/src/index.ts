@@ -7,6 +7,9 @@ export * from './enrichment/ua.js';
 export * from './health.js';
 export * from './ingestion/rateLimit.js';
 export * from './ingestion/service.js';
+export * from './pipeline/processor.js';
+export * from './pipeline/queue.js';
+export * from './graph/service.js';
 export * from './app.js';
 
 export function getApiServiceName(): string {

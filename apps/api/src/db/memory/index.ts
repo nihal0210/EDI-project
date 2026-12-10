@@ -334,6 +334,15 @@ class MemoryEntitiesRepository implements EntitiesRepository {
     return Promise.resolve(match ? structuredClone(match) : null);
   }
 
+  public listDevices(projectId: string): Promise<DeviceRow[]> {
+    return Promise.resolve(
+      [...this.devices.values()]
+        .filter((d) => d.project_id === projectId)
+        .sort((a, b) => a.first_seen.getTime() - b.first_seen.getTime())
+        .map((d) => structuredClone(d)),
+    );
+  }
+
   public listDevicesByUser(projectId: string, userId: string): Promise<DeviceRow[]> {
     return Promise.resolve(
       [...this.devices.values()]
@@ -390,6 +399,15 @@ class MemoryEntitiesRepository implements EntitiesRepository {
       (s) => s.project_id === projectId && s.session_key === sessionKey,
     );
     return Promise.resolve(match ? structuredClone(match) : null);
+  }
+
+  public listSessions(projectId: string): Promise<SessionRow[]> {
+    return Promise.resolve(
+      [...this.sessions.values()]
+        .filter((s) => s.project_id === projectId)
+        .sort((a, b) => a.started_at.getTime() - b.started_at.getTime())
+        .map((s) => structuredClone(s)),
+    );
   }
 
   public listSessionsByUser(projectId: string, userId: string): Promise<SessionRow[]> {
@@ -561,6 +579,11 @@ class MemoryEventsRepository implements EventsRepository {
     };
     this.events.push(row);
     return { inserted: true, duplicate: false, event: structuredClone(row) };
+  }
+
+  public getEventById(projectId: string, id: string): Promise<EventRow | null> {
+    const match = this.events.find((e) => e.project_id === projectId && e.id === id);
+    return Promise.resolve(match ? structuredClone(match) : null);
   }
 
   public getEventByEventId(projectId: string, eventId: string): Promise<EventRow | null> {
@@ -774,6 +797,23 @@ class MemoryDetectionRepository implements DetectionRepository {
         .slice(0, limit)
         .map((s) => structuredClone(s)),
     );
+  }
+
+  public listLatestRiskSnapshotsAt(projectId: string, at: Date): Promise<RiskSnapshotRow[]> {
+    const latestByUser = new Map<string, RiskSnapshotRow>();
+    for (const snap of this.snapshots) {
+      if (snap.project_id !== projectId || snap.ts.getTime() > at.getTime()) continue;
+      const existing = latestByUser.get(snap.user_id);
+      if (
+        !existing ||
+        snap.ts.getTime() > existing.ts.getTime() ||
+        (snap.ts.getTime() === existing.ts.getTime() &&
+          snap.created_at.getTime() >= existing.created_at.getTime())
+      ) {
+        latestByUser.set(snap.user_id, snap);
+      }
+    }
+    return Promise.resolve([...latestByUser.values()].map((s) => structuredClone(s)));
   }
 
   public createAlert(input: {

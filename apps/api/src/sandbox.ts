@@ -1,128 +1,101 @@
-import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import dotenv from 'dotenv';
-import { Redis } from 'ioredis';
-import { Pool } from 'pg';
-import { DEFAULT_PROJECT_SETTINGS, EVENT_TYPES } from '@watchtower/shared';
-import { buildApp } from './app.js';
+import { DEFAULT_PROJECT_SETTINGS } from '@watchtower/shared';
 import {
+  createInMemoryRepositories,
   encryptSecret,
-  generateApiKey,
+  FixtureResolver,
   generateProjectHmacSecret,
+  GraphService,
+  IngestionService,
+  InlineEventQueue,
   parseEncryptionKey,
-} from './crypto/secrets.js';
-import { createPgRepositories } from './db/index.js';
-import { FixtureResolver } from './enrichment/geo.js';
-import { LiveHealthChecker } from './health.js';
-import { RedisRateLimiter } from './ingestion/rateLimit.js';
+} from './index.js';
+
+interface FixtureItem {
+  event_id: string;
+  type: string;
+  timestamp: string;
+  external_uid: string;
+  session_id: string;
+  device_id: string;
+  resource?: string;
+  status: string;
+  source: string;
+  debug_ip: string;
+}
 
 async function main(): Promise<void> {
   const currentDir = path.dirname(fileURLToPath(import.meta.url));
-  const envPath = path.resolve(currentDir, '../../../.env');
-  if (fs.existsSync(envPath)) {
-    dotenv.config({ path: envPath });
-  }
+  const fixturePath = path.resolve(currentDir, '../fixtures/phase4-events.json');
+  const fixtures = JSON.parse(fs.readFileSync(fixturePath, 'utf8')) as FixtureItem[];
 
-  const databaseUrl = process.env['DATABASE_URL'];
-  const redisUrl = process.env['REDIS_URL'];
-  const encHex = process.env['APP_ENCRYPTION_KEY'];
-  if (!databaseUrl || !redisUrl || !encHex) {
-    throw new Error('DATABASE_URL, REDIS_URL, and APP_ENCRYPTION_KEY are required');
-  }
-
-  const pool = new Pool({ connectionString: databaseUrl });
-  const redis = new Redis(redisUrl);
-  const repos = createPgRepositories(pool);
-  const encKey = parseEncryptionKey(encHex);
-
+  const repos = createInMemoryRepositories();
+  const encKey = parseEncryptionKey(
+    '0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef',
+  );
   const project = await repos.projects.createProject({
-    name: `phase2-sandbox-${Date.now().toString()}`,
+    name: 'Phase4 Graph Sandbox',
     settings: DEFAULT_PROJECT_SETTINGS,
     hmac_secret_encrypted: encryptSecret(generateProjectHmacSecret(), encKey),
   });
-  const keyPair = generateApiKey('pk');
-  await repos.projects.createApiKey({
-    project_id: project.id,
-    kind: 'pk',
-    key_hash: keyPair.keyHash,
-    prefix: keyPair.prefix,
-  });
 
-  const app = buildApp({
+  const queue = new InlineEventQueue(repos);
+  const ingestion = new IngestionService({
     repos,
     geoResolver: new FixtureResolver(),
-    rateLimiter: new RedisRateLimiter(redis),
-    healthChecker: new LiveHealthChecker(pool, redis, process.env['ML_SERVICE_URL']),
     encryptionKey: encKey,
-    nodeEnv: 'development',
+    nowFn: () => new Date('2026-12-10T10:30:00.000Z'),
+    onEventStored: async (ev) => {
+      await queue.enqueue({ projectId: ev.project_id, eventId: ev.id });
+    },
   });
 
-  const address = await app.listen({ port: 0, host: '127.0.0.1' });
-
-  try {
-    const debugIps = ['203.0.113.10', '203.0.113.20', '198.51.100.10', '192.0.2.10'];
-    const baseMs = Date.now() - 60_000;
-    const events = Array.from({ length: 50 }, (_, i) => {
-      const type = EVENT_TYPES[i % EVENT_TYPES.length] ?? 'login_success';
-      return {
-        event_id: crypto.randomUUID(),
-        type,
-        timestamp: new Date(baseMs + i * 1000).toISOString(),
-        external_uid: `user-${String((i % 5) + 1)}`,
-        session_id: `sess-${String((i % 5) + 1)}`,
-        device_id: `dev-${String((i % 3) + 1)}`,
-        resource: [
-          'content_play',
-          'heartbeat',
-          'content_stop',
-          'resource_access',
-          'segment_request',
-        ].includes(type)
-          ? 'course42/video1'
-          : undefined,
-        status: type === 'login_failed' ? 'failed' : 'ok',
-        source: 'sdk',
-      };
+  for (const item of fixtures) {
+    const { debug_ip: clientIp, ...eventPayload } = item;
+    await ingestion.ingestBatch({
+      project,
+      clientIp,
+      userAgent: 'Mozilla/5.0 Chrome/131.0.0.0',
+      rawEvents: [eventPayload],
     });
-
-    const res = await fetch(`${address}/v1/events`, {
-      method: 'POST',
-      headers: {
-        'content-type': 'application/json',
-        authorization: `Bearer ${keyPair.rawKey}`,
-        'x-debug-ip': debugIps[0] ?? '203.0.113.10',
-        'user-agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) Chrome/131.0.0.0',
-      },
-      body: JSON.stringify({ events }),
-    });
-    const postResult = (await res.json()) as unknown;
-
-    const storedRows = await repos.events.listEvents(project.id, { limit: 5 });
-    const countsByType = await repos.events.countEventsByType(project.id);
-    const ips = await repos.entities.listIpEntities(project.id);
-
-    console.log(
-      JSON.stringify(
-        {
-          endpoint: `${address}/v1/events`,
-          responseStatus: res.status,
-          postResult,
-          countsByType,
-          sampleStoredEvent: storedRows[0],
-          enrichedIpEntity: ips[0],
-        },
-        null,
-        2,
-      ),
-    );
-  } finally {
-    await app.close();
-    await pool.query('DELETE FROM projects WHERE id = $1', [project.id]);
-    await redis.quit();
-    await pool.end();
   }
+
+  const graphService = new GraphService(repos);
+  const t1 = new Date('2026-12-10T10:02:00.000Z');
+  const t2 = new Date('2026-12-10T10:07:00.000Z');
+  const t3 = new Date('2026-12-10T10:20:00.000Z');
+
+  const [g1, g2, g3] = await Promise.all([
+    graphService.getGraphAt(project.id, t1),
+    graphService.getGraphAt(project.id, t2),
+    graphService.getGraphAt(project.id, t3),
+  ]);
+
+  console.log(
+    JSON.stringify(
+      {
+        T1: {
+          as_of: g1.as_of,
+          nodes: g1.nodes.map((n) => `${n.type}:${n.label}`),
+          edges: g1.edges.map((e) => `${e.relation}(${String(e.count)})`),
+        },
+        T2: {
+          as_of: g2.as_of,
+          nodes: g2.nodes.map((n) => `${n.type}:${n.label}`),
+          edges: g2.edges.map((e) => `${e.relation}(${String(e.count)})`),
+        },
+        T3: {
+          as_of: g3.as_of,
+          nodes: g3.nodes.map((n) => `${n.type}:${n.label}`),
+          edges: g3.edges.map((e) => `${e.relation}(${String(e.count)})`),
+        },
+      },
+      null,
+      2,
+    ),
+  );
 }
 
 main().catch((err: unknown) => {

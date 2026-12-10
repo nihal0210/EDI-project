@@ -224,6 +224,14 @@ export class PgEntitiesRepository implements EntitiesRepository {
     return row ? mapDeviceRow(row) : null;
   }
 
+  public async listDevices(projectId: string): Promise<DeviceRow[]> {
+    const res = await this.pool.query(
+      'SELECT * FROM devices WHERE project_id = $1 ORDER BY first_seen ASC',
+      [projectId],
+    );
+    return res.rows.map((r) => mapDeviceRow(r as Record<string, unknown>));
+  }
+
   public async listDevicesByUser(projectId: string, userId: string): Promise<DeviceRow[]> {
     const res = await this.pool.query(
       'SELECT * FROM devices WHERE project_id = $1 AND user_id = $2 ORDER BY first_seen ASC',
@@ -280,6 +288,14 @@ export class PgEntitiesRepository implements EntitiesRepository {
     );
     const row = res.rows[0] as Record<string, unknown> | undefined;
     return row ? mapSessionRow(row) : null;
+  }
+
+  public async listSessions(projectId: string): Promise<SessionRow[]> {
+    const res = await this.pool.query(
+      'SELECT * FROM sessions WHERE project_id = $1 ORDER BY started_at ASC',
+      [projectId],
+    );
+    return res.rows.map((r) => mapSessionRow(r as Record<string, unknown>));
   }
 
   public async listSessionsByUser(projectId: string, userId: string): Promise<SessionRow[]> {
