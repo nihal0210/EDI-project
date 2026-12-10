@@ -78,7 +78,12 @@ export function registerIngestionRoutes(app: FastifyInstance, config: IngestionR
       return reply.code(401).send({ error: 'Missing or invalid API key' });
     }
 
-    const apiKey = await config.repos.projects.findApiKeyByHash(hashApiKey(token));
+    let apiKey;
+    try {
+      apiKey = await config.repos.projects.findApiKeyByHash(hashApiKey(token));
+    } catch {
+      return reply.code(503).send({ error: 'Database unavailable; please retry' });
+    }
     if (!apiKey || apiKey.revoked_at !== null) {
       return reply.code(401).send({ error: 'Invalid or revoked API key' });
     }
@@ -90,11 +95,16 @@ export function registerIngestionRoutes(app: FastifyInstance, config: IngestionR
       }
     }
 
-    const rl = await config.rateLimiter.check(
-      apiKey.id,
-      config.rateLimitMax,
-      config.rateLimitWindowSeconds,
-    );
+    let rl;
+    try {
+      rl = await config.rateLimiter.check(
+        apiKey.id,
+        config.rateLimitMax,
+        config.rateLimitWindowSeconds,
+      );
+    } catch {
+      return reply.code(503).send({ error: 'Rate limiter unavailable; please retry' });
+    }
     if (!rl.allowed) {
       return reply.code(429).send({ error: 'Rate limit exceeded' });
     }
@@ -106,7 +116,12 @@ export function registerIngestionRoutes(app: FastifyInstance, config: IngestionR
       });
     }
 
-    const project = await config.repos.projects.getProjectById(apiKey.project_id);
+    let project;
+    try {
+      project = await config.repos.projects.getProjectById(apiKey.project_id);
+    } catch {
+      return reply.code(503).send({ error: 'Database unavailable; please retry' });
+    }
     if (!project) {
       return reply.code(401).send({ error: 'Project not found for API key' });
     }
@@ -118,13 +133,17 @@ export function registerIngestionRoutes(app: FastifyInstance, config: IngestionR
     const userAgent =
       typeof request.headers['user-agent'] === 'string' ? request.headers['user-agent'] : undefined;
 
-    const result = await config.ingestionService.ingestBatch({
-      project,
-      rawEvents: envelope.data.events,
-      clientIp,
-      userAgent,
-    });
+    try {
+      const result = await config.ingestionService.ingestBatch({
+        project,
+        rawEvents: envelope.data.events,
+        clientIp,
+        userAgent,
+      });
 
-    return reply.code(200).send(result);
+      return await reply.code(200).send(result);
+    } catch {
+      return reply.code(503).send({ error: 'Ingestion temporarily unavailable; please retry' });
+    }
   });
 }

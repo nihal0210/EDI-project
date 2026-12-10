@@ -444,6 +444,24 @@ export function defineRepositoryContractTests(
         expect(await repos.events.getEventByEventId(projectB.id, eventIdA)).toBeNull();
         expect(await repos.events.listEvents(projectB.id)).toEqual([]);
         expect(await repos.events.countEventsByType(projectB.id)).toEqual({});
+        expect(
+          await repos.entities.purgeExpiredRawIps(projectB.id, new Date(t0.getTime() + 86_400_000)),
+        ).toBe(0);
+        expect(
+          await repos.events.purgeExpiredRawIps(projectB.id, new Date(t0.getTime() + 86_400_000)),
+        ).toBe(0);
+        expect(
+          await repos.events.purgeExpiredEvents(projectB.id, new Date(t0.getTime() + 86_400_000)),
+        ).toBe(0);
+        expect(
+          await repos.entities.purgeExpiredRawIps(projectB.id, new Date(t0.getTime() + 86_400_000)),
+        ).toBe(0);
+        expect(
+          await repos.events.purgeExpiredRawIps(projectB.id, new Date(t0.getTime() + 86_400_000)),
+        ).toBe(0);
+        expect(
+          await repos.events.purgeExpiredEvents(projectB.id, new Date(t0.getTime() + 86_400_000)),
+        ).toBe(0);
 
         expect(await repos.graph.listEdges(projectB.id)).toEqual([]);
 

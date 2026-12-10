@@ -420,4 +420,17 @@ export class PgEntitiesRepository implements EntitiesRepository {
     );
     return res.rows.map((r) => mapResourceRow(r as Record<string, unknown>));
   }
+
+  public async purgeExpiredRawIps(projectId: string, asOf: Date): Promise<number> {
+    const res = await this.pool.query(
+      `UPDATE ip_entities
+       SET raw_ip = NULL, raw_ip_expires_at = NULL
+       WHERE project_id = $1
+         AND raw_ip IS NOT NULL
+         AND raw_ip_expires_at IS NOT NULL
+         AND raw_ip_expires_at <= $2`,
+      [projectId, asOf.toISOString()],
+    );
+    return res.rowCount ?? 0;
+  }
 }

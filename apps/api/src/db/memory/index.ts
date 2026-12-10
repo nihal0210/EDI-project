@@ -555,6 +555,24 @@ class MemoryEntitiesRepository implements EntitiesRepository {
         .map((r) => structuredClone(r)),
     );
   }
+
+  public purgeExpiredRawIps(projectId: string, asOf: Date): Promise<number> {
+    let cleared = 0;
+    const cutoffMs = asOf.getTime();
+    for (const ip of this.ips.values()) {
+      if (
+        ip.project_id === projectId &&
+        ip.raw_ip !== null &&
+        ip.raw_ip_expires_at !== null &&
+        ip.raw_ip_expires_at.getTime() <= cutoffMs
+      ) {
+        ip.raw_ip = null;
+        ip.raw_ip_expires_at = null;
+        cleared += 1;
+      }
+    }
+    return Promise.resolve(cleared);
+  }
 }
 
 class MemoryEventsRepository implements EventsRepository {
@@ -647,6 +665,37 @@ class MemoryEventsRepository implements EventsRepository {
       counts[ev.type] = (counts[ev.type] ?? 0) + 1;
     }
     return Promise.resolve(counts);
+  }
+
+  public purgeExpiredRawIps(projectId: string, asOf: Date): Promise<number> {
+    let cleared = 0;
+    const cutoffMs = asOf.getTime();
+    for (const ev of this.events) {
+      if (
+        ev.project_id === projectId &&
+        ev.raw_ip !== null &&
+        ev.raw_ip_expires_at !== null &&
+        ev.raw_ip_expires_at.getTime() <= cutoffMs
+      ) {
+        ev.raw_ip = null;
+        ev.raw_ip_expires_at = null;
+        cleared += 1;
+      }
+    }
+    return Promise.resolve(cleared);
+  }
+
+  public purgeExpiredEvents(projectId: string, olderThan: Date): Promise<number> {
+    const cutoffMs = olderThan.getTime();
+    let removed = 0;
+    for (let i = this.events.length - 1; i >= 0; i -= 1) {
+      const ev = this.events[i];
+      if (ev && ev.project_id === projectId && ev.ts.getTime() < cutoffMs) {
+        this.events.splice(i, 1);
+        removed += 1;
+      }
+    }
+    return Promise.resolve(removed);
   }
 }
 

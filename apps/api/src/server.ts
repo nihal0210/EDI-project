@@ -15,6 +15,7 @@ import { LiveHealthChecker } from './health.js';
 import { RedisRateLimiter } from './ingestion/rateLimit.js';
 import { HttpMlScorerClient } from './ml/client.js';
 import { BullMqEventQueue } from './pipeline/queue.js';
+import { runPrivacyRetentionJob } from './privacy/retention.js';
 import { ResponseCoordinator } from './response/coordinator.js';
 import { WebhookDispatcher } from './response/webhooks.js';
 import { RealtimeHub } from './response/websocket.js';
@@ -75,6 +76,13 @@ export async function startServerFromEnv(): Promise<{
     void detectionEngine.runDecayTick(new Date());
   }, 60_000);
   decayTimer.unref();
+  const retentionTimer = setInterval(
+    () => {
+      void runPrivacyRetentionJob(repos, new Date());
+    },
+    24 * 60 * 60 * 1000,
+  );
+  retentionTimer.unref();
   const healthChecker = new LiveHealthChecker(pool, redis, process.env['ML_SERVICE_URL']);
   const nodeEnv = process.env['NODE_ENV'] ?? 'development';
   const port = Number.parseInt(process.env['PORT'] ?? '3000', 10);
@@ -110,6 +118,7 @@ export async function startServerFromEnv(): Promise<{
     address,
     close: async () => {
       clearInterval(decayTimer);
+      clearInterval(retentionTimer);
       await app.close();
       await eventQueue.close();
       await redis.quit();

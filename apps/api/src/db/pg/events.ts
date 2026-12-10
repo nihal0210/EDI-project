@@ -201,4 +201,26 @@ export class PgEventsRepository implements EventsRepository {
     }
     return counts;
   }
+
+  public async purgeExpiredRawIps(projectId: string, asOf: Date): Promise<number> {
+    const res = await this.pool.query(
+      `UPDATE events
+       SET raw_ip = NULL, raw_ip_expires_at = NULL
+       WHERE project_id = $1
+         AND raw_ip IS NOT NULL
+         AND raw_ip_expires_at IS NOT NULL
+         AND raw_ip_expires_at <= $2`,
+      [projectId, asOf.toISOString()],
+    );
+    return res.rowCount ?? 0;
+  }
+
+  public async purgeExpiredEvents(projectId: string, olderThan: Date): Promise<number> {
+    const res = await this.pool.query(
+      `DELETE FROM events
+       WHERE project_id = $1 AND ts < $2`,
+      [projectId, olderThan.toISOString()],
+    );
+    return res.rowCount ?? 0;
+  }
 }

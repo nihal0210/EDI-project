@@ -27,6 +27,7 @@ export * from './response/webhooks.js';
 export * from './response/websocket.js';
 export * from './response/writeback.js';
 export * from './response/coordinator.js';
+export * from './privacy/retention.js';
 export * from './reports/service.js';
 export * from './reports/pdf.js';
 export * from './ml/client.js';

@@ -161,6 +161,7 @@ export interface EntitiesRepository {
   }): Promise<ResourceRow>;
   getResourceByName(projectId: string, name: string): Promise<ResourceRow | null>;
   listResources(projectId: string): Promise<ResourceRow[]>;
+  purgeExpiredRawIps(projectId: string, asOf: Date): Promise<number>;
 }
 
 export interface InsertEventInput {
@@ -207,6 +208,8 @@ export interface EventsRepository {
     },
   ): Promise<EventRow[]>;
   countEventsByType(projectId: string): Promise<Record<string, number>>;
+  purgeExpiredRawIps(projectId: string, asOf: Date): Promise<number>;
+  purgeExpiredEvents(projectId: string, olderThan: Date): Promise<number>;
 }
 
 export interface GraphRepository {

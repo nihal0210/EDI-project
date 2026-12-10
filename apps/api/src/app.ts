@@ -32,12 +32,52 @@ export interface BuildAppOptions {
   nowFn?: () => Date;
   onEventStored?: (event: EventRow) => Promise<void>;
   realtimeHub?: RealtimeHub;
-  logger?: boolean;
+  logger?: boolean | { stream?: NodeJS.WritableStream };
+}
+
+/**
+ * Configures Fastify Pino logging with strict PII redaction per PRD Section 16
+ * so emails, raw IPs, cookies, and API/session tokens are never written to logs.
+ */
+export function createSanitizedLoggerConfig(stream?: NodeJS.WritableStream) {
+  return {
+    redact: {
+      paths: [
+        'req.headers.authorization',
+        'req.headers.cookie',
+        'req.headers["x-debug-ip"]',
+        'req.headers["x-forwarded-for"]',
+        'req.remoteAddress',
+        '*.email',
+        '*.password',
+        '*.token',
+        '*.raw_ip',
+      ],
+      censor: '[REDACTED]',
+    },
+    serializers: {
+      req(request: { method?: string; url?: string; hostname?: string }) {
+        return {
+          method: request.method,
+          url: request.url,
+          hostname: request.hostname,
+        };
+      },
+    },
+    ...(stream ? { stream } : {}),
+  };
 }
 
 export function buildApp(options: BuildAppOptions): FastifyInstance {
+  const loggerOption =
+    options.logger === true
+      ? createSanitizedLoggerConfig()
+      : typeof options.logger === 'object'
+        ? createSanitizedLoggerConfig(options.logger.stream)
+        : false;
+
   const app = Fastify({
-    logger: options.logger ?? false,
+    logger: loggerOption,
     bodyLimit: MAX_INGEST_PAYLOAD_BYTES,
     trustProxy: options.trustProxy ?? false,
   });
