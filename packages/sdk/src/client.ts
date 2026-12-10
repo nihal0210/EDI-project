@@ -167,6 +167,13 @@ export class WatchtowerClient {
     });
   }
 
+  public registerDevice(meta?: Record<string, unknown>): void {
+    this.track('device_registered', {
+      status: 'ok',
+      meta,
+    });
+  }
+
   public trackContent(
     resource: string,
     action: TrackContentAction,

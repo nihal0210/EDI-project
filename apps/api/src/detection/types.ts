@@ -16,6 +16,7 @@ export interface CandidateSignal {
   entity_id?: string | null;
   evidence: Record<string, unknown>;
   suppress_seconds: number;
+  reemit_if_delta_at_least?: number;
   summary: string;
 }
 
@@ -25,6 +26,9 @@ export interface DetectorContext {
   settings: ProjectSettings;
   now: Date;
   listUserEventsInWindow(windowSeconds: number, asOf?: Date): Promise<EventRow[]>;
+  listUserDevices(): Promise<DeviceRow[]>;
+  listUserSessions(): Promise<SessionRow[]>;
+  listProjectIps(): Promise<ReadonlyMap<string, IpEntityRow>>;
   getIpEntity(ipId: string): Promise<IpEntityRow | null>;
   getSession(sessionId: string): Promise<SessionRow | null>;
   getDevice(deviceId: string): Promise<DeviceRow | null>;
@@ -79,6 +83,17 @@ export function createDetectorContext(
         to: asOf,
         limit: 1000,
       });
+    },
+    async listUserDevices(): Promise<DeviceRow[]> {
+      if (!event.user_id) return [];
+      return repos.entities.listDevicesByUser(projectId, event.user_id);
+    },
+    async listUserSessions(): Promise<SessionRow[]> {
+      if (!event.user_id) return [];
+      return repos.entities.listSessionsByUser(projectId, event.user_id);
+    },
+    async listProjectIps(): Promise<ReadonlyMap<string, IpEntityRow>> {
+      return loadIps();
     },
     async getIpEntity(ipId: string): Promise<IpEntityRow | null> {
       const map = await loadIps();

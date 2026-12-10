@@ -188,6 +188,54 @@ export interface WebhookItemDto {
   created_at: string;
 }
 
+export interface ContentProtectionResponseDto {
+  device_limit: number | null;
+  automation_user_agents: string[];
+  sharing_suspects: Array<{
+    user_id: string;
+    external_uid: string;
+    current_risk: number;
+    current_status: RiskStatus;
+    sharing_score: number;
+    features: {
+      f_sim_far: number;
+      f_devices: number;
+      f_offhome: number;
+      f_churn: number;
+      f_clusters: number;
+    };
+    involved_devices: string[];
+    device_count: number;
+    detected_at: string;
+  }>;
+  scraping_alerts: Array<{
+    id: string;
+    user_id: string | null;
+    external_uid: string | null;
+    rule_or_detector: string;
+    severity: AlertSeverity;
+    title: string;
+    state: AlertState;
+    reasons: RiskReasonDto[];
+    created_at: string;
+  }>;
+  user_devices: Array<{
+    user_id: string;
+    external_uid: string;
+    current_risk: number;
+    current_status: RiskStatus;
+    devices: Array<{
+      id: string;
+      device_key: string;
+      ua_browser: string | null;
+      ua_os: string | null;
+      ua_device_class: string | null;
+      first_seen: string;
+      last_seen: string;
+    }>;
+  }>;
+}
+
 export type RealtimeWsEvent =
   | {
       type: 'graph_update';
@@ -380,6 +428,10 @@ export const dashboardApi = {
     if (filters.severity) search.set('severity', filters.severity);
     const qs = search.toString();
     return requestJson(`/api/alerts${qs ? `?${qs}` : ''}`, { projectId });
+  },
+
+  getContentProtection(projectId: string): Promise<ContentProtectionResponseDto> {
+    return requestJson('/api/content-protection', { projectId });
   },
 
   updateAlertState(

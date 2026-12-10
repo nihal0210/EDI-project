@@ -5,6 +5,7 @@
   "type": "module",
   "scripts": {
     "dev": "vite",
+    "content-server": "tsx content-server/server.ts",
     "build": "vite build",
     "typecheck": "tsc --noEmit",
     "test": "vitest run --exclude tests/integration/**",

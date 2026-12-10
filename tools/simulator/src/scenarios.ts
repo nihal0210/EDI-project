@@ -1,7 +1,19 @@
 import type { IngestEvent } from '@watchtower/shared';
 
 export type SimulatorScenarioName =
-  'normal_day' | 'brute_force' | 'compromise_chain' | 'rapid_logins' | 'multi_ip' | 'burst';
+  | 'normal_day'
+  | 'brute_force'
+  | 'compromise_chain'
+  | 'rapid_logins'
+  | 'multi_ip'
+  | 'burst'
+  | 'account_sharing'
+  | 'device_hopping'
+  | 'scraping_realtime_exceeded'
+  | 'sequential_sweep'
+  | 'bot_user_agent'
+  | 'benign_two_devices_home'
+  | 'benign_travel';
 
 export interface FixtureCity {
   name: string;
@@ -327,6 +339,334 @@ export function generateScenario(options: {
             start: new Date(baseMs).toISOString(),
             end: new Date(baseMs + 15_000).toISOString(),
             expected_signal: 'request_burst',
+          },
+        ],
+      };
+    }
+
+    case 'account_sharing': {
+      const txHome: SimulatedTransmission = {
+        debugIp: '203.0.113.10', // Pune home broadband (ASN 9829)
+        userAgent: DEFAULT_UA,
+        delayMs: 100,
+        events: [
+          {
+            event_id: rng.uuid(),
+            type: 'login_success',
+            timestamp: new Date(baseMs).toISOString(),
+            external_uid: user,
+            session_id: 'sess-share-home',
+            device_id: 'dev-share-laptop',
+            status: 'ok',
+            source: 'sdk',
+          },
+          {
+            event_id: rng.uuid(),
+            type: 'heartbeat',
+            timestamp: new Date(baseMs + 10_000).toISOString(),
+            external_uid: user,
+            session_id: 'sess-share-home',
+            device_id: 'dev-share-laptop',
+            resource: 'course42/video1',
+            status: 'ok',
+            source: 'sdk',
+          },
+        ],
+      };
+      const txAway: SimulatedTransmission = {
+        debugIp: '198.51.100.10', // London (GB, >100km & diff country)
+        userAgent: DEFAULT_UA,
+        delayMs: 100,
+        events: [
+          {
+            event_id: rng.uuid(),
+            type: 'login_success',
+            timestamp: new Date(baseMs + 15_000).toISOString(),
+            external_uid: user,
+            session_id: 'sess-share-away',
+            device_id: 'dev-share-phone',
+            status: 'ok',
+            source: 'sdk',
+          },
+          {
+            event_id: rng.uuid(),
+            type: 'heartbeat',
+            timestamp: new Date(baseMs + 25_000).toISOString(),
+            external_uid: user,
+            session_id: 'sess-share-away',
+            device_id: 'dev-share-phone',
+            resource: 'course42/video2',
+            status: 'ok',
+            source: 'sdk',
+          },
+        ],
+      };
+      return {
+        transmissions: [txHome, txAway],
+        labels: [
+          {
+            scenario: 'account_sharing',
+            user,
+            start: new Date(baseMs).toISOString(),
+            end: new Date(baseMs + 25_000).toISOString(),
+            expected_signal: 'account_sharing_suspected',
+          },
+        ],
+      };
+    }
+
+    case 'device_hopping': {
+      // 8 distinct devices across 15 sessions spaced by 30 minutes across 7 distinct (ASN, city) networks
+      // Yields f_devices=1.0, f_churn=1.0, f_offhome=0.889 => sharing_score ~ 0.56 >= 0.50
+      const ips = [
+        '203.0.113.10',
+        '203.0.113.12',
+        '203.0.113.20',
+        '203.0.113.21',
+        '203.0.113.30',
+        '203.0.113.40',
+        '198.51.100.10',
+        '192.0.2.10',
+      ];
+      const transmissions: SimulatedTransmission[] = [];
+      for (let i = 0; i < 15; i += 1) {
+        const ts = baseMs - (15 - i) * 1_800_000;
+        const ip = ips[i % ips.length] ?? '203.0.113.10';
+        const dev = `dev-hop-${String(i % 8)}`;
+        const sess = `sess-hop-${String(i)}`;
+        transmissions.push({
+          debugIp: ip,
+          userAgent: DEFAULT_UA,
+          delayMs: 50,
+          events: [
+            {
+              event_id: rng.uuid(),
+              type: 'login_success',
+              timestamp: new Date(ts).toISOString(),
+              external_uid: user,
+              session_id: sess,
+              device_id: dev,
+              status: 'ok',
+              source: 'sdk',
+            },
+          ],
+        });
+      }
+      return {
+        transmissions,
+        labels: [
+          {
+            scenario: 'device_hopping',
+            user,
+            start: new Date(baseMs - 15 * 1_800_000).toISOString(),
+            end: new Date(baseMs).toISOString(),
+            expected_signal: 'account_sharing_suspected',
+          },
+        ],
+      };
+    }
+
+    case 'scraping_realtime_exceeded': {
+      // Two consecutive 60s windows each pulling 240s of segments (4x realtime > 3.0x)
+      const events: IngestEvent[] = [];
+      const w1Times = [-105_000, -90_000, -75_000, -65_000];
+      const w2Times = [-45_000, -30_000, -15_000, -5_000];
+      let seg = 1;
+      for (const offset of [...w1Times, ...w2Times]) {
+        events.push({
+          event_id: rng.uuid(),
+          type: 'segment_request',
+          timestamp: new Date(baseMs + offset).toISOString(),
+          external_uid: user,
+          session_id: 'sess-scrape-s1',
+          device_id: 'dev-scrape-s1',
+          resource: 'course42/video1',
+          status: 'ok',
+          meta: { segment_number: seg, segment_seconds: 60, bytes: 1024 * 1024 },
+          source: 'rest',
+        });
+        seg += 1;
+      }
+      return {
+        transmissions: [{ debugIp: '203.0.113.10', userAgent: DEFAULT_UA, delayMs: 100, events }],
+        labels: [
+          {
+            scenario: 'scraping_realtime_exceeded',
+            user,
+            start: new Date(baseMs - 105_000).toISOString(),
+            end: new Date(baseMs - 5_000).toISOString(),
+            expected_signal: 'faster_than_realtime',
+          },
+        ],
+      };
+    }
+
+    case 'sequential_sweep': {
+      // 32 distinct resources under course88/ within 5 minutes
+      const events: IngestEvent[] = Array.from({ length: 32 }, (_, idx) => ({
+        event_id: rng.uuid(),
+        type: 'resource_access',
+        timestamp: new Date(baseMs + idx * 8_000).toISOString(),
+        external_uid: user,
+        session_id: 'sess-sweep-1',
+        device_id: 'dev-sweep-1',
+        resource: `course88/lesson-${String(idx + 1).padStart(2, '0')}`,
+        status: 'ok',
+        source: 'sdk',
+      }));
+      return {
+        transmissions: [{ debugIp: '203.0.113.10', userAgent: DEFAULT_UA, delayMs: 100, events }],
+        labels: [
+          {
+            scenario: 'sequential_sweep',
+            user,
+            start: new Date(baseMs).toISOString(),
+            end: new Date(baseMs + 31 * 8_000).toISOString(),
+            expected_signal: 'sequential_sweep',
+          },
+        ],
+      };
+    }
+
+    case 'bot_user_agent': {
+      const events: IngestEvent[] = [
+        {
+          event_id: rng.uuid(),
+          type: 'segment_request',
+          timestamp: new Date(baseMs).toISOString(),
+          external_uid: user,
+          session_id: 'sess-bot-1',
+          device_id: 'dev-bot-1',
+          resource: 'course42/video1',
+          status: 'ok',
+          meta: { segment_number: 1, segment_seconds: 10 },
+          source: 'rest',
+        },
+      ];
+      return {
+        transmissions: [
+          { debugIp: '203.0.113.10', userAgent: 'yt-dlp/2026.10.01', delayMs: 100, events },
+        ],
+        labels: [
+          {
+            scenario: 'bot_user_agent',
+            user,
+            start: new Date(baseMs).toISOString(),
+            end: new Date(baseMs).toISOString(),
+            expected_signal: 'automation_user_agent',
+          },
+        ],
+      };
+    }
+
+    case 'benign_two_devices_home': {
+      // Same IP (same city Pune + same ASN 9829), two household devices playing different videos
+      const events: IngestEvent[] = [
+        {
+          event_id: rng.uuid(),
+          type: 'content_play',
+          timestamp: new Date(baseMs).toISOString(),
+          external_uid: user,
+          session_id: 'sess-hh-laptop',
+          device_id: 'dev-hh-laptop',
+          resource: 'course42/video1',
+          status: 'ok',
+          source: 'sdk',
+        },
+        {
+          event_id: rng.uuid(),
+          type: 'heartbeat',
+          timestamp: new Date(baseMs + 5_000).toISOString(),
+          external_uid: user,
+          session_id: 'sess-hh-laptop',
+          device_id: 'dev-hh-laptop',
+          resource: 'course42/video1',
+          status: 'ok',
+          source: 'sdk',
+        },
+        {
+          event_id: rng.uuid(),
+          type: 'content_play',
+          timestamp: new Date(baseMs + 8_000).toISOString(),
+          external_uid: user,
+          session_id: 'sess-hh-tablet',
+          device_id: 'dev-hh-tablet',
+          resource: 'course42/video2',
+          status: 'ok',
+          source: 'sdk',
+        },
+        {
+          event_id: rng.uuid(),
+          type: 'heartbeat',
+          timestamp: new Date(baseMs + 12_000).toISOString(),
+          external_uid: user,
+          session_id: 'sess-hh-tablet',
+          device_id: 'dev-hh-tablet',
+          resource: 'course42/video2',
+          status: 'ok',
+          source: 'sdk',
+        },
+      ];
+      return {
+        transmissions: [{ debugIp: '203.0.113.10', userAgent: DEFAULT_UA, delayMs: 100, events }],
+        labels: [
+          {
+            scenario: 'benign_two_devices_home',
+            user,
+            start: new Date(baseMs).toISOString(),
+            end: new Date(baseMs + 12_000).toISOString(),
+            expected_signal: null,
+          },
+        ],
+      };
+    }
+
+    case 'benign_travel': {
+      // Pune -> Mumbai 3 hours apart (same laptop/travel corridor, non-simultaneous)
+      return {
+        transmissions: [
+          {
+            debugIp: '203.0.113.10',
+            userAgent: DEFAULT_UA,
+            delayMs: 100,
+            events: [
+              {
+                event_id: rng.uuid(),
+                type: 'login_success',
+                timestamp: new Date(baseMs - 3 * 3600_000).toISOString(),
+                external_uid: user,
+                session_id: 'sess-trav-1',
+                device_id: 'dev-trav-laptop',
+                status: 'ok',
+                source: 'sdk',
+              },
+            ],
+          },
+          {
+            debugIp: '203.0.113.20',
+            userAgent: DEFAULT_UA,
+            delayMs: 100,
+            events: [
+              {
+                event_id: rng.uuid(),
+                type: 'login_success',
+                timestamp: new Date(baseMs).toISOString(),
+                external_uid: user,
+                session_id: 'sess-trav-2',
+                device_id: 'dev-trav-laptop',
+                status: 'ok',
+                source: 'sdk',
+              },
+            ],
+          },
+        ],
+        labels: [
+          {
+            scenario: 'benign_travel',
+            user,
+            start: new Date(baseMs - 3 * 3600_000).toISOString(),
+            end: new Date(baseMs).toISOString(),
+            expected_signal: null,
           },
         ],
       };

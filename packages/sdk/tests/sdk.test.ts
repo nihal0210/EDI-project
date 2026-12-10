@@ -361,4 +361,58 @@ describe('@watchtower/sdk unit tests', () => {
     await client1.shutdown();
     await client2.shutdown();
   });
+
+  it('sends 30-second heartbeats only while content plays and tab is visible, and supports device registration', async () => {
+    vi.useFakeTimers();
+    let visible = true;
+    const eventsSent: Array<{ type: string; resource?: string; device_id: string }> = [];
+
+    const client = new WatchtowerClient({
+      apiUrl: 'http://localhost:3000',
+      apiKey: 'pk_test_hb',
+      flushIntervalMs: 0,
+      heartbeatIntervalMs: 30_000,
+      isVisibleFn: () => visible,
+      localStorage: new InMemoryKeyValueStorage(),
+      sessionStorage: new InMemoryKeyValueStorage(),
+      offlineQueue: new InMemoryQueueStore(),
+      fetchFn: (_url, init) => {
+        if (typeof init?.body === 'string') {
+          const parsed = JSON.parse(init.body) as { events: typeof eventsSent };
+          eventsSent.push(...parsed.events);
+        }
+        return Promise.resolve(
+          new Response(JSON.stringify({ accepted: 1, duplicates: 0, rejected: [] }), {
+            status: 200,
+          }),
+        );
+      },
+    });
+
+    client.identify('alice-hb');
+    client.registerDevice({ platform: 'web' });
+    client.trackContent('course1/vid1', 'play', { position: 0 });
+
+    await vi.advanceTimersByTimeAsync(30_000);
+    await vi.advanceTimersByTimeAsync(30_000);
+
+    // Tab becomes hidden -> next heartbeat tick is suppressed
+    visible = false;
+    await vi.advanceTimersByTimeAsync(30_000);
+
+    // Stop playback
+    client.trackContent('course1/vid1', 'stop', { position: 62 });
+    await vi.advanceTimersByTimeAsync(30_000);
+
+    await client.flush();
+    expect(eventsSent.map((e) => e.type)).toEqual([
+      'device_registered',
+      'content_play',
+      'heartbeat',
+      'heartbeat',
+      'content_stop',
+    ]);
+    expect(eventsSent[2]?.resource).toBe('course1/vid1');
+    await client.shutdown();
+  });
 });

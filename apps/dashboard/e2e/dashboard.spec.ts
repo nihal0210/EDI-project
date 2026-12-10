@@ -272,5 +272,42 @@ test.describe('Phase 7 Dashboard E2E', () => {
       [projectId],
     );
     expect(dbAlerts.rows.some((r) => r.state === 'false_positive')).toBe(true);
+
+    // 10. Content Protection tab -> bot scraper alert + sharing breakdown + save device_limit
+    const botRes = await fetch(`${apiUrl}/v1/events`, {
+      method: 'POST',
+      headers: {
+        'content-type': 'application/json',
+        authorization: `Bearer ${pkPlain}`,
+        origin: 'http://localhost:5173',
+        'user-agent': 'yt-dlp/2026.10.01',
+      },
+      body: JSON.stringify({
+        events: [
+          {
+            event_id: crypto.randomUUID(),
+            type: 'segment_request',
+            timestamp: new Date().toISOString(),
+            external_uid: 'carol_scraper',
+            session_id: 'sess-carol-bot',
+            device_id: 'dev-carol-bot',
+            resource: 'course42/video1',
+            status: 'ok',
+            meta: { segment_number: 1, segment_seconds: 10 },
+            source: 'sdk',
+          },
+        ],
+      }),
+    });
+    expect(botRes.status).toBe(200);
+
+    await page.getByTestId('nav-content').click();
+    await expect(page.getByTestId('scraping-alerts-list')).toContainText('yt-dlp', {
+      timeout: 8_000,
+    });
+
+    await page.getByTestId('device-limit-input').fill('3');
+    await page.getByTestId('save-device-limit-btn').click();
+    await expect(page.getByTestId('device-limit-saved')).toContainText('3');
   });
 });

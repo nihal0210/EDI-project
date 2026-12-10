@@ -157,6 +157,11 @@ export class IngestionService {
           })
         : null;
 
+      const mergedMeta: Record<string, unknown> | null =
+        userAgent && userAgent.trim().length > 0 && typeof ev.meta?.['user_agent'] !== 'string'
+          ? { ...(ev.meta ?? {}), user_agent: userAgent.trim().slice(0, 200) }
+          : (ev.meta ?? null);
+
       const insertRes = await this.deps.repos.events.insertEvent({
         project_id: project.id,
         event_id: ev.event_id,
@@ -170,7 +175,7 @@ export class IngestionService {
         resource_id: resourceRow?.id ?? null,
         status: ev.status ?? null,
         error_code: ev.error_code ?? null,
-        meta: ev.meta ?? null,
+        meta: mergedMeta,
         source: ev.source,
         sdk_version: ev.sdk_version ?? null,
         raw_ip: rawIpToStore,

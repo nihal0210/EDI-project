@@ -16,6 +16,8 @@ export * from './pipeline/queue.js';
 export * from './graph/service.js';
 export * from './detection/types.js';
 export * from './detection/rules.js';
+export * from './detection/accountSharing.js';
+export * from './detection/scraping.js';
 export * from './detection/risk.js';
 export * from './detection/engine.js';
 export * from './response/suggestedAction.js';

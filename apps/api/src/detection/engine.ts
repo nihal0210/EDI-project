@@ -1,8 +1,14 @@
 import type { RiskStatus } from '@watchtower/shared';
 import type { AlertRow, EventRow, RepositoryRegistry } from '../db/index.js';
+import { AccountSharingDetector } from './accountSharing.js';
 import { computeUserRisk, severityFromRiskAndSignal, type RiskEvaluation } from './risk.js';
 import { createPhase5Rules } from './rules.js';
+import { ScrapingDetector } from './scraping.js';
 import { createDetectorContext, type CandidateSignal, type Detector } from './types.js';
+
+export function createDefaultDetectors(): Detector[] {
+  return [...createPhase5Rules(), new AccountSharingDetector(), new ScrapingDetector()];
+}
 
 export interface DetectionOutcome {
   emittedSignals: CandidateSignal[];
@@ -20,27 +26,43 @@ export class DetectionEngine {
     private readonly repos: RepositoryRegistry,
     detectors?: Detector[],
   ) {
-    this.detectors = detectors ?? createPhase5Rules();
+    this.detectors = detectors ?? createDefaultDetectors();
   }
 
   private async isSuppressed(
     projectId: string,
     userId: string,
-    detector: string,
-    signalType: string,
+    candidate: CandidateSignal,
     asOf: Date,
-    suppressSeconds: number,
   ): Promise<boolean> {
-    if (suppressSeconds <= 0) return false;
+    if (candidate.suppress_seconds <= 0) return false;
     const existing = await this.repos.detection.listSignals(projectId, userId);
-    const windowMs = suppressSeconds * 1000;
+    const windowMs = candidate.suppress_seconds * 1000;
     const asOfMs = asOf.getTime();
 
-    return existing.some((sig) => {
-      if (sig.detector !== detector || sig.signal_type !== signalType) return false;
+    const activeMatching = existing.filter((sig) => {
+      if (sig.detector !== candidate.detector || sig.signal_type !== candidate.signal_type) {
+        return false;
+      }
       const diffMs = asOfMs - sig.created_at.getTime();
       return diffMs >= 0 && diffMs < windowMs;
     });
+
+    if (activeMatching.length === 0) return false;
+
+    if (candidate.reemit_if_delta_at_least !== undefined) {
+      const latest = activeMatching.sort(
+        (a, b) => b.created_at.getTime() - a.created_at.getTime(),
+      )[0];
+      if (
+        latest &&
+        candidate.probability - latest.probability >= candidate.reemit_if_delta_at_least
+      ) {
+        return false;
+      }
+    }
+
+    return true;
   }
 
   public async processEvent(event: EventRow): Promise<DetectionOutcome> {
@@ -70,14 +92,7 @@ export class DetectionEngine {
 
     for (const candidate of candidates) {
       if (event.user_id) {
-        const suppressed = await this.isSuppressed(
-          project.id,
-          event.user_id,
-          candidate.detector,
-          candidate.signal_type,
-          event.ts,
-          candidate.suppress_seconds,
-        );
+        const suppressed = await this.isSuppressed(project.id, event.user_id, candidate, event.ts);
         if (suppressed) continue;
       }
 

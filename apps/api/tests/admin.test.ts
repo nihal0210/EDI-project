@@ -316,6 +316,21 @@ describe('Admin API routes & seed', () => {
       expect(whListRes.statusCode).toBe(200);
       expect(whListRes.json<{ webhooks: unknown[] }>().webhooks).toHaveLength(1);
 
+      const cpRes = await app.inject({
+        method: 'GET',
+        url: '/api/content-protection',
+        headers: { cookie, 'x-project-id': projectId },
+      });
+      expect(cpRes.statusCode).toBe(200);
+      const cpBody = cpRes.json<{
+        device_limit: number | null;
+        sharing_suspects: unknown[];
+        scraping_alerts: unknown[];
+        user_devices: unknown[];
+      }>();
+      expect(cpBody.device_limit).toBeNull();
+      expect(cpBody.user_devices).toHaveLength(1);
+
       // Logout clears cookie
       const logoutRes = await app.inject({ method: 'POST', url: '/api/auth/logout' });
       expect(logoutRes.statusCode).toBe(200);

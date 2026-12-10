@@ -796,6 +796,122 @@ export function registerAdminRoutes(app: FastifyInstance, config: AdminRouteConf
     });
   });
 
+  app.get('/api/content-protection', async (request, reply) => {
+    const claims = await requireAdmin(request, reply, config.jwtSecret);
+    if (!claims) return;
+    const projectId = await resolveProjectId(request, reply, claims);
+    if (!projectId) return;
+
+    const [project, users, devices, signals, alerts] = await Promise.all([
+      config.repos.projects.getProjectById(projectId),
+      config.repos.entities.listMonitoredUsers(projectId),
+      config.repos.entities.listDevices(projectId),
+      config.repos.detection.listSignals(projectId),
+      config.repos.detection.listAlerts(projectId),
+    ]);
+
+    const userMap = new Map(users.map((u) => [u.id, u]));
+    const devicesByUser = new Map<string, typeof devices>();
+    for (const dev of devices) {
+      const list = devicesByUser.get(dev.user_id) ?? [];
+      list.push(dev);
+      devicesByUser.set(dev.user_id, list);
+    }
+
+    const latestSharingByUser = new Map<string, (typeof signals)[number]>();
+    for (const sig of signals) {
+      if (sig.signal_type !== 'account_sharing_suspected' || !sig.user_id) continue;
+      const existing = latestSharingByUser.get(sig.user_id);
+      if (!existing || sig.created_at.getTime() > existing.created_at.getTime()) {
+        latestSharingByUser.set(sig.user_id, sig);
+      }
+    }
+
+    const sharingSuspects = [...latestSharingByUser.entries()]
+      .map(([userId, sig]) => {
+        const user = userMap.get(userId);
+        const ev = sig.evidence;
+        const features =
+          typeof ev['features'] === 'object' && ev['features'] !== null
+            ? (ev['features'] as Record<string, number>)
+            : {};
+        const involvedDevices = Array.isArray(ev['involved_devices'])
+          ? (ev['involved_devices'] as string[])
+          : [];
+        return {
+          user_id: userId,
+          external_uid: user?.external_uid ?? userId,
+          current_risk: user?.current_risk ?? 0,
+          current_status: user?.current_status ?? 'ACTIVE',
+          sharing_score:
+            typeof ev['sharing_score'] === 'number' ? ev['sharing_score'] : sig.probability,
+          features: {
+            f_sim_far: features['f_sim_far'] ?? 0,
+            f_devices: features['f_devices'] ?? 0,
+            f_offhome: features['f_offhome'] ?? 0,
+            f_churn: features['f_churn'] ?? 0,
+            f_clusters: features['f_clusters'] ?? 0,
+          },
+          involved_devices: involvedDevices,
+          device_count: (devicesByUser.get(userId) ?? []).length,
+          detected_at: sig.created_at.toISOString(),
+        };
+      })
+      .sort((a, b) => b.sharing_score - a.sharing_score);
+
+    const scrapingTypes = new Set([
+      'faster_than_realtime',
+      'sequential_sweep',
+      'automation_user_agent',
+      'seek_sweep',
+      'download_volume',
+    ]);
+    const scrapingAlerts = alerts
+      .filter(
+        (a) =>
+          a.rule_or_detector.startsWith('scraping') ||
+          a.reasons.some((r) => scrapingTypes.has(r.signal)),
+      )
+      .map((a) => {
+        const user = a.user_id ? userMap.get(a.user_id) : undefined;
+        return {
+          id: a.id,
+          user_id: a.user_id,
+          external_uid: user?.external_uid ?? null,
+          rule_or_detector: a.rule_or_detector,
+          severity: a.severity,
+          title: a.title,
+          state: a.state,
+          reasons: a.reasons,
+          created_at: a.created_at.toISOString(),
+        };
+      });
+
+    const userDevices = users.map((u) => ({
+      user_id: u.id,
+      external_uid: u.external_uid,
+      current_risk: u.current_risk,
+      current_status: u.current_status,
+      devices: (devicesByUser.get(u.id) ?? []).map((d) => ({
+        id: d.id,
+        device_key: d.device_key,
+        ua_browser: d.ua_browser,
+        ua_os: d.ua_os,
+        ua_device_class: d.ua_device_class,
+        first_seen: d.first_seen.toISOString(),
+        last_seen: d.last_seen.toISOString(),
+      })),
+    }));
+
+    return reply.code(200).send({
+      device_limit: project?.settings.thresholds.account_sharing.device_limit ?? null,
+      automation_user_agents: project?.settings.thresholds.scraping.s3_automation_user_agents ?? [],
+      sharing_suspects: sharingSuspects,
+      scraping_alerts: scrapingAlerts,
+      user_devices: userDevices,
+    });
+  });
+
   app.get('/api/webhooks', async (request, reply) => {
     const claims = await requireAdmin(request, reply, config.jwtSecret);
     if (!claims) return;

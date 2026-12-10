@@ -47,4 +47,23 @@ describe('@watchtower/simulator', () => {
       fs.rmSync(tmpDir, { recursive: true, force: true });
     }
   });
+
+  it('generates deterministic Phase 8 content-protection scenarios and hard negatives', () => {
+    const baseMs = Date.parse('2026-12-10T10:00:00.000Z');
+    const scenarios = [
+      ['account_sharing', 'account_sharing_suspected'],
+      ['device_hopping', 'account_sharing_suspected'],
+      ['scraping_realtime_exceeded', 'faster_than_realtime'],
+      ['sequential_sweep', 'sequential_sweep'],
+      ['bot_user_agent', 'automation_user_agent'],
+      ['benign_two_devices_home', null],
+      ['benign_travel', null],
+    ] as const;
+
+    for (const [scenario, expectedSignal] of scenarios) {
+      const gen = generateScenario({ scenario, seed: 42, baseTimeMs: baseMs });
+      expect(gen.transmissions.length).toBeGreaterThan(0);
+      expect(gen.labels[0]?.expected_signal).toBe(expectedSignal);
+    }
+  });
 });

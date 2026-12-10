@@ -11,6 +11,7 @@ import {
   Activity,
   Bell,
   KeyRound,
+  Lock,
   LogOut,
   Moon,
   Network,
@@ -26,6 +27,7 @@ import {
   type AdminUserDto,
   type AlertItemDto,
   type ApiKeyDto,
+  type ContentProtectionResponseDto,
   type GraphNodeDto,
   type GraphResponseDto,
   type OverviewResponseDto,
@@ -35,13 +37,14 @@ import {
   type WebhookItemDto,
 } from './lib/api.js';
 import { AlertsPage } from './pages/AlertsPage.js';
+import { ContentProtectionPage } from './pages/ContentProtectionPage.js';
 import { GraphExplorerPage } from './pages/GraphExplorerPage.js';
 import { LoginPage } from './pages/LoginPage.js';
 import { OnboardingPage } from './pages/OnboardingPage.js';
 import { OverviewPage } from './pages/OverviewPage.js';
 import { SettingsPage } from './pages/SettingsPage.js';
 
-type ActiveTab = 'overview' | 'graph' | 'alerts' | 'onboarding' | 'settings';
+type ActiveTab = 'overview' | 'graph' | 'alerts' | 'content' | 'onboarding' | 'settings';
 
 export function App() {
   const [darkMode, setDarkMode] = useState<boolean>(() => {
@@ -63,6 +66,9 @@ export function App() {
   const [keys, setKeys] = useState<ApiKeyDto[]>([]);
   const [settings, setSettings] = useState<ProjectSettings | null>(null);
   const [webhooks, setWebhooks] = useState<WebhookItemDto[]>([]);
+  const [contentProtection, setContentProtection] = useState<ContentProtectionResponseDto | null>(
+    null,
+  );
   const [wsLive, setWsLive] = useState(false);
 
   // Graph Explorer state
@@ -141,14 +147,16 @@ export function App() {
   );
 
   const refreshProjectConfig = useCallback(async (projectId: string) => {
-    const [kRes, sRes, wRes] = await Promise.all([
+    const [kRes, sRes, wRes, cpRes] = await Promise.all([
       dashboardApi.listKeys(projectId),
       dashboardApi.getSettings(projectId),
       dashboardApi.listWebhooks(projectId),
+      dashboardApi.getContentProtection(projectId),
     ]);
     setKeys(kRes.keys);
     setSettings(sRes.settings);
     setWebhooks(wRes.webhooks);
+    setContentProtection(cpRes);
   }, []);
 
   useEffect(() => {
@@ -224,12 +232,14 @@ export function App() {
           void refreshGraph(activeProjectId);
         }
         void refreshOverview(activeProjectId);
+        void dashboardApi.getContentProtection(activeProjectId).then(setContentProtection);
         if (investigatedUid === evt.user) {
           void loadInvestigation(activeProjectId, evt.user);
         }
       } else {
         void refreshAlerts(activeProjectId);
         void refreshOverview(activeProjectId);
+        void dashboardApi.getContentProtection(activeProjectId).then(setContentProtection);
         if (investigatedUid) {
           void loadInvestigation(activeProjectId, investigatedUid);
         }
@@ -428,6 +438,7 @@ export function App() {
               ['overview', 'Overview', Activity],
               ['graph', 'Graph Explorer', Network],
               ['alerts', 'Alerts', Bell],
+              ['content', 'Content Protection', Lock],
               ['onboarding', 'Onboarding & Keys', KeyRound],
               ['settings', 'Settings & Webhooks', Settings],
             ] as const
@@ -496,6 +507,20 @@ export function App() {
             severityFilter={alertSeverityFilter}
             onChangeStateFilter={setAlertStateFilter}
             onChangeSeverityFilter={setAlertSeverityFilter}
+            onUpdateAlertState={handleUpdateAlertState}
+            onInvestigateUser={(uid) => {
+              void loadInvestigation(activeProjectId, uid);
+            }}
+          />
+        ) : activeTab === 'content' ? (
+          <ContentProtectionPage
+            data={contentProtection}
+            settings={settings}
+            onSaveSettings={async (next: ProjectSettings) => {
+              const res = await dashboardApi.updateSettings(activeProjectId, next);
+              setSettings(res.settings);
+              await refreshProjectConfig(activeProjectId);
+            }}
             onUpdateAlertState={handleUpdateAlertState}
             onInvestigateUser={(uid) => {
               void loadInvestigation(activeProjectId, uid);
