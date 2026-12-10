@@ -1,0 +1,21 @@
+{
+  "functions": [
+    {
+      "source": ".",
+      "codebase": "watchtower-ext",
+      "runtime": "nodejs24",
+      "ignore": ["node_modules", ".git", "src", "tests", "tsconfig.json"]
+    }
+  ],
+  "emulators": {
+    "auth": {
+      "port": 9199
+    },
+    "functions": {
+      "port": 5101
+    },
+    "ui": {
+      "enabled": false
+    }
+  }
+}

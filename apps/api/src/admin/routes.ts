@@ -26,6 +26,15 @@ import { buildReportPdfBuffer } from '../reports/pdf.js';
 import { explainAlertPlainLanguage, generateAndStoreReport } from '../reports/service.js';
 import type { WebhookDispatcher } from '../response/webhooks.js';
 import type { RealtimeHub } from '../response/websocket.js';
+import {
+  FirebaseAdminWritebackAdapter,
+  FirebaseServiceAccountSchema,
+  RESERVED_CUSTOM_CLAIM_KEYS,
+  WritebackExecutionError,
+  WritebackNotConfiguredError,
+  WritebackUserNotFoundError,
+  type WritebackAdapter,
+} from '../response/writeback.js';
 
 export interface AdminRouteConfig {
   repos: RepositoryRegistry;
@@ -35,6 +44,7 @@ export interface AdminRouteConfig {
   nodeEnv: string;
   realtimeHub?: RealtimeHub;
   webhookDispatcher?: WebhookDispatcher;
+  writebackAdapter?: WritebackAdapter;
   nowFn?: () => Date;
 }
 
@@ -137,6 +147,9 @@ function adjustThresholdsForFalsePositive(
 
 export function registerAdminRoutes(app: FastifyInstance, config: AdminRouteConfig): void {
   const nowFn = config.nowFn ?? (() => new Date());
+  const writebackAdapter =
+    config.writebackAdapter ??
+    new FirebaseAdminWritebackAdapter({ encryptionKey: config.encryptionKey });
 
   app.post('/api/auth/login', async (request, reply) => {
     const parsed = LoginBodySchema.safeParse(request.body);
@@ -1095,6 +1108,152 @@ export function registerAdminRoutes(app: FastifyInstance, config: AdminRouteConf
     return reply.code(200).send({ ok: true });
   });
 
+  app.get<{ Params: { id: string } }>('/api/projects/:id/writeback', async (request, reply) => {
+    const claims = await requireAdmin(request, reply, config.jwtSecret);
+    if (!claims) return;
+    if (!claims.project_ids.includes(request.params.id)) {
+      return reply.code(403).send({ error: 'Forbidden project access' });
+    }
+    const project = await config.repos.projects.getProjectById(request.params.id);
+    if (!project) return reply.code(404).send({ error: 'Project not found' });
+
+    return reply.code(200).send({
+      writeback_enabled: project.settings.writeback_enabled,
+      writeback_firebase_project_id: project.settings.writeback_firebase_project_id,
+      credentials_status: writebackAdapter.getCredentialsStatus(project),
+    });
+  });
+
+  app.put<{ Params: { id: string } }>(
+    '/api/projects/:id/writeback-credentials',
+    async (request, reply) => {
+      const claims = await requireAdmin(request, reply, config.jwtSecret);
+      if (!claims) return;
+      if (!claims.project_ids.includes(request.params.id)) {
+        return reply.code(403).send({ error: 'Forbidden project access' });
+      }
+      const project = await config.repos.projects.getProjectById(request.params.id);
+      if (!project) return reply.code(404).send({ error: 'Project not found' });
+
+      const bodySchema = z.object({
+        service_account_json: z
+          .union([z.string().min(1), z.record(z.string(), z.unknown())])
+          .optional(),
+        firebase_project_id: z.string().min(1).nullable().optional(),
+      });
+      const parsedBody = bodySchema.safeParse(request.body);
+      if (!parsedBody.success) {
+        return reply.code(400).send({ error: 'Invalid write-back credentials payload' });
+      }
+
+      let updatedProject = project;
+      if (parsedBody.data.service_account_json !== undefined) {
+        let saRaw: unknown;
+        try {
+          saRaw =
+            typeof parsedBody.data.service_account_json === 'string'
+              ? JSON.parse(parsedBody.data.service_account_json)
+              : parsedBody.data.service_account_json;
+        } catch {
+          return reply.code(400).send({ error: 'service_account_json must be valid JSON' });
+        }
+        const saParsed = FirebaseServiceAccountSchema.safeParse(saRaw);
+        if (!saParsed.success) {
+          return reply.code(400).send({
+            error: 'Service account JSON must include project_id, client_email, and private_key',
+          });
+        }
+        const encrypted = encryptSecret(JSON.stringify(saParsed.data), config.encryptionKey);
+        const saved = await config.repos.projects.updateProjectFirebaseCredentials(
+          project.id,
+          encrypted,
+        );
+        if (!saved) return reply.code(404).send({ error: 'Project not found' });
+        updatedProject = saved;
+
+        const nextSettings: ProjectSettings = {
+          ...updatedProject.settings,
+          writeback_firebase_project_id:
+            parsedBody.data.firebase_project_id !== undefined
+              ? parsedBody.data.firebase_project_id
+              : saParsed.data.project_id,
+        };
+        const withSettings = await config.repos.projects.updateProjectSettings(
+          project.id,
+          nextSettings,
+        );
+        if (withSettings) updatedProject = withSettings;
+      } else if (parsedBody.data.firebase_project_id !== undefined) {
+        const nextSettings: ProjectSettings = {
+          ...updatedProject.settings,
+          writeback_firebase_project_id: parsedBody.data.firebase_project_id,
+        };
+        const withSettings = await config.repos.projects.updateProjectSettings(
+          project.id,
+          nextSettings,
+        );
+        if (withSettings) updatedProject = withSettings;
+      }
+
+      await config.repos.projects.appendAuditLog({
+        project_id: project.id,
+        admin_user_id: claims.sub,
+        action: 'writeback.credentials_updated',
+        detail: {
+          firebase_project_id: updatedProject.settings.writeback_firebase_project_id,
+          has_service_account: Boolean(updatedProject.firebase_credentials_encrypted),
+        },
+      });
+
+      return reply.code(200).send({
+        writeback_enabled: updatedProject.settings.writeback_enabled,
+        writeback_firebase_project_id: updatedProject.settings.writeback_firebase_project_id,
+        credentials_status: writebackAdapter.getCredentialsStatus(updatedProject),
+      });
+    },
+  );
+
+  app.delete<{ Params: { id: string } }>(
+    '/api/projects/:id/writeback-credentials',
+    async (request, reply) => {
+      const claims = await requireAdmin(request, reply, config.jwtSecret);
+      if (!claims) return;
+      if (!claims.project_ids.includes(request.params.id)) {
+        return reply.code(403).send({ error: 'Forbidden project access' });
+      }
+      const updated = await config.repos.projects.updateProjectFirebaseCredentials(
+        request.params.id,
+        null,
+      );
+      if (!updated) return reply.code(404).send({ error: 'Project not found' });
+
+      await config.repos.projects.appendAuditLog({
+        project_id: request.params.id,
+        admin_user_id: claims.sub,
+        action: 'writeback.credentials_cleared',
+      });
+
+      return reply.code(200).send({
+        writeback_enabled: updated.settings.writeback_enabled,
+        writeback_firebase_project_id: updated.settings.writeback_firebase_project_id,
+        credentials_status: writebackAdapter.getCredentialsStatus(updated),
+      });
+    },
+  );
+
+  const handleWritebackError = (reply: FastifyReply, err: unknown) => {
+    if (err instanceof WritebackNotConfiguredError) {
+      return reply.code(400).send({ error: err.message });
+    }
+    if (err instanceof WritebackUserNotFoundError) {
+      return reply.code(404).send({ error: err.message });
+    }
+    if (err instanceof WritebackExecutionError) {
+      return reply.code(502).send({ error: err.message });
+    }
+    throw err;
+  };
+
   app.post('/api/actions/revoke-sessions', async (request, reply) => {
     const claims = await requireAdmin(request, reply, config.jwtSecret);
     if (!claims) return;
@@ -1111,14 +1270,92 @@ export function registerAdminRoutes(app: FastifyInstance, config: AdminRouteConf
       return reply.code(400).send({ error: 'user_id is required' });
     }
 
-    await config.repos.projects.appendAuditLog({
-      project_id: projectId,
-      admin_user_id: claims.sub,
-      action: 'writeback.revoke_sessions',
-      detail: { user_id: body.data.user_id },
-    });
+    try {
+      const result = await writebackAdapter.revokeRefreshTokens({
+        projectId,
+        externalUid: body.data.user_id,
+        firebaseProjectId: project.settings.writeback_firebase_project_id,
+        encryptedCredentials: project.firebase_credentials_encrypted,
+      });
 
-    return reply.code(200).send({ ok: true, user_id: body.data.user_id });
+      await config.repos.projects.appendAuditLog({
+        project_id: projectId,
+        admin_user_id: claims.sub,
+        action: 'writeback.revoke_sessions',
+        detail: { user_id: body.data.user_id, revoked_before: result.revoked_before },
+      });
+
+      return await reply.code(200).send({
+        ok: true,
+        user_id: body.data.user_id,
+        revoked_before: result.revoked_before,
+      });
+    } catch (err) {
+      return handleWritebackError(reply, err);
+    }
+  });
+
+  app.post('/api/actions/custom-claim', async (request, reply) => {
+    const claims = await requireAdmin(request, reply, config.jwtSecret);
+    if (!claims) return;
+    const projectId = await resolveProjectId(request, reply, claims);
+    if (!projectId) return;
+
+    const project = await config.repos.projects.getProjectById(projectId);
+    if (!project?.settings.writeback_enabled) {
+      return reply.code(403).send({ error: 'Firebase write-back is disabled for this project' });
+    }
+
+    const body = z
+      .object({
+        user_id: z.string().min(1),
+        claims: z
+          .record(z.string().min(1), z.union([z.string(), z.number(), z.boolean(), z.null()]))
+          .optional(),
+      })
+      .safeParse(request.body);
+    if (!body.success) {
+      return reply.code(400).send({ error: 'user_id and valid claims map are required' });
+    }
+
+    const targetClaims = body.data.claims ?? { watchtower_flagged: true };
+    const claimKeys = Object.keys(targetClaims);
+    if (claimKeys.length === 0) {
+      return reply.code(400).send({ error: 'At least one custom claim key is required' });
+    }
+    const reserved = claimKeys.find((k) => RESERVED_CUSTOM_CLAIM_KEYS.has(k));
+    if (reserved) {
+      return reply
+        .code(400)
+        .send({ error: `Reserved Firebase claim key cannot be set: ${reserved}` });
+    }
+
+    try {
+      const result = await writebackAdapter.setCustomClaims(
+        {
+          projectId,
+          externalUid: body.data.user_id,
+          firebaseProjectId: project.settings.writeback_firebase_project_id,
+          encryptedCredentials: project.firebase_credentials_encrypted,
+        },
+        targetClaims,
+      );
+
+      await config.repos.projects.appendAuditLog({
+        project_id: projectId,
+        admin_user_id: claims.sub,
+        action: 'writeback.custom_claim',
+        detail: { user_id: body.data.user_id, claims: result.claims },
+      });
+
+      return await reply.code(200).send({
+        ok: true,
+        user_id: body.data.user_id,
+        claims: result.claims,
+      });
+    } catch (err) {
+      return handleWritebackError(reply, err);
+    }
   });
 
   app.post('/api/actions/disable-user', async (request, reply) => {
@@ -1132,18 +1369,42 @@ export function registerAdminRoutes(app: FastifyInstance, config: AdminRouteConf
       return reply.code(403).send({ error: 'Firebase write-back is disabled for this project' });
     }
 
-    const body = z.object({ user_id: z.string().min(1) }).safeParse(request.body);
+    const body = z
+      .object({
+        user_id: z.string().min(1),
+        disabled: z.boolean().optional(),
+      })
+      .safeParse(request.body);
     if (!body.success) {
       return reply.code(400).send({ error: 'user_id is required' });
     }
+    const disabled = body.data.disabled ?? true;
 
-    await config.repos.projects.appendAuditLog({
-      project_id: projectId,
-      admin_user_id: claims.sub,
-      action: 'writeback.disable_user',
-      detail: { user_id: body.data.user_id },
-    });
+    try {
+      const result = await writebackAdapter.setUserDisabled(
+        {
+          projectId,
+          externalUid: body.data.user_id,
+          firebaseProjectId: project.settings.writeback_firebase_project_id,
+          encryptedCredentials: project.firebase_credentials_encrypted,
+        },
+        disabled,
+      );
 
-    return reply.code(200).send({ ok: true, user_id: body.data.user_id });
+      await config.repos.projects.appendAuditLog({
+        project_id: projectId,
+        admin_user_id: claims.sub,
+        action: 'writeback.disable_user',
+        detail: { user_id: body.data.user_id, disabled: result.disabled },
+      });
+
+      return await reply.code(200).send({
+        ok: true,
+        user_id: body.data.user_id,
+        disabled: result.disabled,
+      });
+    } catch (err) {
+      return handleWritebackError(reply, err);
+    }
   });
 }

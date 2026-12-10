@@ -11,6 +11,8 @@ function mapProjectRow(row: Record<string, unknown>): ProjectRow {
     name: row['name'] as string,
     settings: ProjectSettingsSchema.parse(row['settings'] ?? {}),
     hmac_secret_encrypted: row['hmac_secret_encrypted'] as string,
+    firebase_credentials_encrypted:
+      (row['firebase_credentials_encrypted'] as string | null | undefined) ?? null,
     created_at: new Date(row['created_at'] as string | Date),
   };
 }
@@ -59,13 +61,20 @@ export class PgProjectsRepository implements ProjectsRepository {
     name: string;
     settings: ProjectSettings;
     hmac_secret_encrypted: string;
+    firebase_credentials_encrypted?: string | null;
   }): Promise<ProjectRow> {
     const id = input.id ?? crypto.randomUUID();
     const res = await this.pool.query(
-      `INSERT INTO projects (id, name, settings, hmac_secret_encrypted)
-       VALUES ($1, $2, $3::jsonb, $4)
+      `INSERT INTO projects (id, name, settings, hmac_secret_encrypted, firebase_credentials_encrypted)
+       VALUES ($1, $2, $3::jsonb, $4, $5)
        RETURNING *`,
-      [id, input.name, JSON.stringify(input.settings), input.hmac_secret_encrypted],
+      [
+        id,
+        input.name,
+        JSON.stringify(input.settings),
+        input.hmac_secret_encrypted,
+        input.firebase_credentials_encrypted ?? null,
+      ],
     );
     const row = res.rows[0] as Record<string, unknown> | undefined;
     if (!row) throw new Error('Failed to insert project');
@@ -90,6 +99,18 @@ export class PgProjectsRepository implements ProjectsRepository {
     const res = await this.pool.query(
       'UPDATE projects SET settings = $2::jsonb WHERE id = $1 RETURNING *',
       [projectId, JSON.stringify(settings)],
+    );
+    const row = res.rows[0] as Record<string, unknown> | undefined;
+    return row ? mapProjectRow(row) : null;
+  }
+
+  public async updateProjectFirebaseCredentials(
+    projectId: string,
+    encryptedCredentials: string | null,
+  ): Promise<ProjectRow | null> {
+    const res = await this.pool.query(
+      'UPDATE projects SET firebase_credentials_encrypted = $2 WHERE id = $1 RETURNING *',
+      [projectId, encryptedCredentials],
     );
     const row = res.rows[0] as Record<string, unknown> | undefined;
     return row ? mapProjectRow(row) : null;

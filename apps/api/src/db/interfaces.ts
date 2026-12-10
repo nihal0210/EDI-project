@@ -41,10 +41,15 @@ export interface ProjectsRepository {
     name: string;
     settings: ProjectSettings;
     hmac_secret_encrypted: string;
+    firebase_credentials_encrypted?: string | null;
   }): Promise<ProjectRow>;
   getProjectById(projectId: string): Promise<ProjectRow | null>;
   listProjects(): Promise<ProjectRow[]>;
   updateProjectSettings(projectId: string, settings: ProjectSettings): Promise<ProjectRow | null>;
+  updateProjectFirebaseCredentials(
+    projectId: string,
+    encryptedCredentials: string | null,
+  ): Promise<ProjectRow | null>;
 
   createApiKey(input: {
     id?: string;

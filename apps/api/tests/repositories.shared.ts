@@ -29,6 +29,17 @@ export function defineRepositoryContractTests(
         );
         expect(updatedProject?.settings.privacy.store_raw_ip).toBe(true);
 
+        const withCreds = await repos.projects.updateProjectFirebaseCredentials(
+          project.id,
+          'enc:firebase-sa',
+        );
+        expect(withCreds?.firebase_credentials_encrypted).toBe('enc:firebase-sa');
+        const clearedCreds = await repos.projects.updateProjectFirebaseCredentials(
+          project.id,
+          null,
+        );
+        expect(clearedCreds?.firebase_credentials_encrypted).toBeNull();
+
         const apiKey = await repos.projects.createApiKey({
           project_id: project.id,
           kind: 'pk',

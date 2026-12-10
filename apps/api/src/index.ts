@@ -25,6 +25,7 @@ export * from './detection/engine.js';
 export * from './response/suggestedAction.js';
 export * from './response/webhooks.js';
 export * from './response/websocket.js';
+export * from './response/writeback.js';
 export * from './response/coordinator.js';
 export * from './reports/service.js';
 export * from './reports/pdf.js';

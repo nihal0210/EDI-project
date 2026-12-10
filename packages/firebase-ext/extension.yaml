@@ -1,0 +1,91 @@
+name: watchtower-firebase-ext
+version: 0.1.0
+specVersion: v1beta
+
+displayName: Watchtower Security & Behaviour Connector
+description: >-
+  Forwards server-side Firebase Authentication lifecycle events and content-grant
+  access events to Watchtower using a project sk_ key.
+
+license: MIT
+sourceUrl: https://github.com/watchtower-security/watchtower
+author:
+  authorName: Watchtower
+
+apis:
+  - apiName: identitytoolkit.googleapis.com
+    reason: Allows the extension to observe Firebase Authentication user lifecycle events.
+  - apiName: cloudfunctions.googleapis.com
+    reason: Runs the Watchtower Auth and content-grant Cloud Functions.
+
+roles:
+  - role: firebaseauth.viewer
+    reason: Reads Firebase Authentication user metadata for event forwarding (no passwords or tokens).
+
+params:
+  - param: LOCATION
+    label: Cloud Functions location
+    description: Where do you want to deploy the functions created for this extension?
+    type: select
+    options:
+      - label: Iowa (us-central1)
+        value: us-central1
+      - label: South Carolina (us-east1)
+        value: us-east1
+      - label: Belgium (europe-west1)
+        value: europe-west1
+      - label: Mumbai (asia-south1)
+        value: asia-south1
+    default: us-central1
+    required: true
+
+  - param: WATCHTOWER_URL
+    label: Watchtower API Base URL
+    description: Base URL of your Watchtower ingestion server (for example https://watchtower.example.com).
+    type: string
+    example: https://watchtower.example.com
+    validationRegex: ^https?://.+
+    validationErrorMessage: Must be a valid http:// or https:// URL.
+    required: true
+
+  - param: WATCHTOWER_SK
+    label: Watchtower Server Key (sk_)
+    description: Secret server key from your Watchtower project (never expose sk_ keys in client code).
+    type: secret
+    required: true
+
+  - param: SENSITIVE_GRANT_PREFIXES
+    label: Sensitive Resource Prefixes
+    description: Comma-separated resource prefixes tagged as sensitive in content-grant metadata.
+    type: string
+    default: config/,secret/,finance/,audit/,customer/
+    required: false
+
+resources:
+  - name: onUserCreate
+    type: firebaseextensions.v1beta.function
+    description: Forwards Firebase Auth user creation events as Watchtower signup events.
+    properties:
+      location: ${param:LOCATION}
+      runtime: nodejs20
+      eventTrigger:
+        eventType: providers/firebase.auth/eventTypes/user.create
+        resource: projects/${PROJECT_ID}
+
+  - name: onUserDelete
+    type: firebaseextensions.v1beta.function
+    description: Forwards Firebase Auth user deletion events as Watchtower logout/account-delete events.
+    properties:
+      location: ${param:LOCATION}
+      runtime: nodejs20
+      eventTrigger:
+        eventType: providers/firebase.auth/eventTypes/user.delete
+        resource: projects/${PROJECT_ID}
+
+  - name: issueContentGrant
+    type: firebaseextensions.v1beta.function
+    description: Verifies Firebase ID tokens and forwards server-side content-grant access events to Watchtower.
+    properties:
+      location: ${param:LOCATION}
+      runtime: nodejs20
+      httpsTrigger: {}

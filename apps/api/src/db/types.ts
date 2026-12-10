@@ -19,6 +19,7 @@ export interface ProjectRow {
   name: string;
   settings: ProjectSettings;
   hmac_secret_encrypted: string;
+  firebase_credentials_encrypted: string | null;
   created_at: Date;
 }
 

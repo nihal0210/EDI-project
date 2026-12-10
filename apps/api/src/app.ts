@@ -13,6 +13,7 @@ import { IngestionService } from './ingestion/service.js';
 import { registerDecisionRoutes } from './response/decisionRoutes.js';
 import type { WebhookDispatcher } from './response/webhooks.js';
 import type { RealtimeHub } from './response/websocket.js';
+import { FirebaseAdminWritebackAdapter, type WritebackAdapter } from './response/writeback.js';
 
 export interface BuildAppOptions {
   repos: RepositoryRegistry;
@@ -24,6 +25,7 @@ export interface BuildAppOptions {
   jwtSecret?: string;
   graphService?: GraphService;
   webhookDispatcher?: WebhookDispatcher;
+  writebackAdapter?: WritebackAdapter;
   trustProxy?: boolean;
   rateLimitMax?: number;
   rateLimitWindowSeconds?: number;
@@ -74,6 +76,10 @@ export function buildApp(options: BuildAppOptions): FastifyInstance {
     nowFn: options.nowFn,
   });
 
+  const writebackAdapter =
+    options.writebackAdapter ??
+    new FirebaseAdminWritebackAdapter({ encryptionKey: options.encryptionKey });
+
   registerAdminRoutes(app, {
     repos: options.repos,
     graphService,
@@ -82,6 +88,7 @@ export function buildApp(options: BuildAppOptions): FastifyInstance {
     nodeEnv: options.nodeEnv,
     realtimeHub: options.realtimeHub,
     webhookDispatcher: options.webhookDispatcher,
+    writebackAdapter,
     nowFn: options.nowFn,
   });
 

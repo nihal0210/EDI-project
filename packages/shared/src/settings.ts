@@ -295,6 +295,7 @@ export const ProjectSettingsSchema = z.object({
     }),
   webhooks_enabled: z.boolean().default(false),
   writeback_enabled: z.boolean().default(false),
+  writeback_firebase_project_id: z.string().min(1).nullable().default(null),
   llm_provider: LlmProviderSchema.default('template'),
 });
 

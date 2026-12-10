@@ -3,15 +3,30 @@
   "version": "0.1.0",
   "private": true,
   "type": "module",
+  "main": "./dist/functions.cjs",
   "exports": {
     ".": "./src/index.ts"
   },
   "scripts": {
+    "build": "esbuild src/functions.ts --bundle --platform=node --target=node20 --format=cjs --outfile=dist/functions.cjs --external:firebase-functions --external:firebase-admin",
     "typecheck": "tsc --noEmit",
-    "test": "vitest run",
+    "test": "vitest run --exclude tests/integration/**",
+    "test:integration": "npm run build && firebase emulators:exec --only auth,functions --project watchtower-demo-victim \"vitest run tests/integration\"",
     "sandbox": "tsx src/sandbox.ts"
   },
   "dependencies": {
-    "@watchtower/shared": "0.1.0"
+    "@watchtower/shared": "0.1.0",
+    "firebase-admin": "14.6.0",
+    "firebase-functions": "7.4.0"
+  },
+  "devDependencies": {
+    "@types/pg": "8.23.1",
+    "@watchtower/api": "0.1.0",
+    "@watchtower/sdk": "0.1.0",
+    "dotenv": "18.0.10",
+    "firebase": "13.5.0",
+    "firebase-tools": "15.39.0",
+    "ioredis": "6.1.1",
+    "pg": "8.23.1"
   }
 }

@@ -11,6 +11,7 @@ export interface InvestigationPanelProps {
   onClose: () => void;
   onUpdateAlertState: (alertId: string, state: AlertState) => Promise<void>;
   onRevokeSessions: (userId: string) => Promise<void>;
+  onFlagUserClaim: (userId: string) => Promise<void>;
   onDisableUser: (userId: string) => Promise<void>;
 }
 
@@ -22,6 +23,7 @@ export function InvestigationPanel({
   onClose,
   onUpdateAlertState,
   onRevokeSessions,
+  onFlagUserClaim,
   onDisableUser,
 }: InvestigationPanelProps) {
   if (!detail && !loading) {
@@ -88,6 +90,13 @@ export function InvestigationPanel({
                   className="rounded-lg bg-amber-600 px-3 py-1.5 text-xs font-medium text-white hover:bg-amber-700"
                 >
                   Revoke Sessions
+                </button>
+                <button
+                  type="button"
+                  onClick={() => void onFlagUserClaim(detail.user.external_uid)}
+                  className="rounded-lg bg-indigo-600 px-3 py-1.5 text-xs font-medium text-white hover:bg-indigo-700"
+                >
+                  Flag Custom Claim
                 </button>
                 <button
                   type="button"

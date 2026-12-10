@@ -62,12 +62,14 @@ class MemoryProjectsRepository implements ProjectsRepository {
     name: string;
     settings: ProjectSettings;
     hmac_secret_encrypted: string;
+    firebase_credentials_encrypted?: string | null;
   }): Promise<ProjectRow> {
     const row: ProjectRow = {
       id: input.id ?? crypto.randomUUID(),
       name: input.name,
       settings: structuredClone(input.settings),
       hmac_secret_encrypted: input.hmac_secret_encrypted,
+      firebase_credentials_encrypted: input.firebase_credentials_encrypted ?? null,
       created_at: new Date(),
     };
     this.projects.set(row.id, row);
@@ -90,6 +92,16 @@ class MemoryProjectsRepository implements ProjectsRepository {
     const existing = this.projects.get(projectId);
     if (!existing) return Promise.resolve(null);
     existing.settings = structuredClone(settings);
+    return Promise.resolve(structuredClone(existing));
+  }
+
+  public updateProjectFirebaseCredentials(
+    projectId: string,
+    encryptedCredentials: string | null,
+  ): Promise<ProjectRow | null> {
+    const existing = this.projects.get(projectId);
+    if (!existing) return Promise.resolve(null);
+    existing.firebase_credentials_encrypted = encryptedCredentials;
     return Promise.resolve(structuredClone(existing));
   }
 

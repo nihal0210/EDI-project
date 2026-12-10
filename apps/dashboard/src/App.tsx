@@ -37,6 +37,7 @@ import {
   type UserInvestigationDto,
   type WebhookItemDto,
   type WeeklyReportDto,
+  type WritebackStatusDto,
 } from './lib/api.js';
 import { AlertsPage } from './pages/AlertsPage.js';
 import { ContentProtectionPage } from './pages/ContentProtectionPage.js';
@@ -70,6 +71,7 @@ export function App() {
   const [keys, setKeys] = useState<ApiKeyDto[]>([]);
   const [settings, setSettings] = useState<ProjectSettings | null>(null);
   const [webhooks, setWebhooks] = useState<WebhookItemDto[]>([]);
+  const [writebackStatus, setWritebackStatus] = useState<WritebackStatusDto | null>(null);
   const [contentProtection, setContentProtection] = useState<ContentProtectionResponseDto | null>(
     null,
   );
@@ -153,16 +155,18 @@ export function App() {
   );
 
   const refreshProjectConfig = useCallback(async (projectId: string) => {
-    const [kRes, sRes, wRes, cpRes, repRes] = await Promise.all([
+    const [kRes, sRes, wRes, wbRes, cpRes, repRes] = await Promise.all([
       dashboardApi.listKeys(projectId),
       dashboardApi.getSettings(projectId),
       dashboardApi.listWebhooks(projectId),
+      dashboardApi.getWritebackStatus(projectId),
       dashboardApi.getContentProtection(projectId),
       dashboardApi.listReports(projectId),
     ]);
     setKeys(kRes.keys);
     setSettings(sRes.settings);
     setWebhooks(wRes.webhooks);
+    setWritebackStatus(wbRes);
     setContentProtection(cpRes);
     setReports(repRes.reports);
   }, []);
@@ -575,9 +579,20 @@ export function App() {
           <SettingsPage
             settings={settings}
             webhooks={webhooks}
+            writebackStatus={writebackStatus}
             onSaveSettings={async (next: ProjectSettings) => {
               const res = await dashboardApi.updateSettings(activeProjectId, next);
               setSettings(res.settings);
+              await refreshProjectConfig(activeProjectId);
+            }}
+            onSaveWritebackCredentials={async (input) => {
+              const status = await dashboardApi.setWritebackCredentials(activeProjectId, input);
+              setWritebackStatus(status);
+              await refreshProjectConfig(activeProjectId);
+            }}
+            onClearWritebackCredentials={async () => {
+              const status = await dashboardApi.clearWritebackCredentials(activeProjectId);
+              setWritebackStatus(status);
             }}
             onCreateWebhook={async (input: { url: string; event_types: WebhookEventType[] }) => {
               await dashboardApi.createWebhook(activeProjectId, input);
@@ -601,12 +616,30 @@ export function App() {
         }}
         onUpdateAlertState={handleUpdateAlertState}
         onRevokeSessions={async (uid: string) => {
-          await dashboardApi.revokeUserSessions(activeProjectId ?? '', uid);
-          setActionFeedback(`Revoke sessions request recorded for ${uid}`);
+          try {
+            const res = await dashboardApi.revokeUserSessions(activeProjectId ?? '', uid);
+            setActionFeedback(`Revoked refresh tokens for ${uid} (before ${res.revoked_before})`);
+          } catch (err) {
+            setActionFeedback(err instanceof Error ? err.message : 'Revoke sessions failed');
+          }
+        }}
+        onFlagUserClaim={async (uid: string) => {
+          try {
+            const res = await dashboardApi.setUserCustomClaim(activeProjectId ?? '', uid, {
+              watchtower_flagged: true,
+            });
+            setActionFeedback(`Updated custom claims for ${uid}: ${JSON.stringify(res.claims)}`);
+          } catch (err) {
+            setActionFeedback(err instanceof Error ? err.message : 'Set custom claim failed');
+          }
         }}
         onDisableUser={async (uid: string) => {
-          await dashboardApi.disableUser(activeProjectId ?? '', uid);
-          setActionFeedback(`Disable user request recorded for ${uid}`);
+          try {
+            await dashboardApi.disableUser(activeProjectId ?? '', uid);
+            setActionFeedback(`Disabled Firebase user ${uid}`);
+          } catch (err) {
+            setActionFeedback(err instanceof Error ? err.message : 'Disable user failed');
+          }
         }}
       />
     </div>

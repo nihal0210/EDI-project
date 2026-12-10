@@ -189,6 +189,17 @@ export interface WebhookItemDto {
   created_at: string;
 }
 
+export interface WritebackStatusDto {
+  writeback_enabled: boolean;
+  writeback_firebase_project_id: string | null;
+  credentials_status: {
+    configured: boolean;
+    mode: 'project_credentials' | 'env_service_account' | 'emulator' | 'unconfigured';
+    firebase_project_id: string | null;
+    client_email: string | null;
+  };
+}
+
 export interface ContentProtectionResponseDto {
   device_limit: number | null;
   automation_user_agents: string[];
@@ -510,7 +521,32 @@ export const dashboardApi = {
     });
   },
 
-  revokeUserSessions(projectId: string, userId: string): Promise<{ ok: boolean }> {
+  getWritebackStatus(projectId: string): Promise<WritebackStatusDto> {
+    return requestJson(`/api/projects/${encodeURIComponent(projectId)}/writeback`, { projectId });
+  },
+
+  setWritebackCredentials(
+    projectId: string,
+    input: { service_account_json?: string; firebase_project_id?: string | null },
+  ): Promise<WritebackStatusDto> {
+    return requestJson(`/api/projects/${encodeURIComponent(projectId)}/writeback-credentials`, {
+      method: 'PUT',
+      projectId,
+      body: JSON.stringify(input),
+    });
+  },
+
+  clearWritebackCredentials(projectId: string): Promise<WritebackStatusDto> {
+    return requestJson(`/api/projects/${encodeURIComponent(projectId)}/writeback-credentials`, {
+      method: 'DELETE',
+      projectId,
+    });
+  },
+
+  revokeUserSessions(
+    projectId: string,
+    userId: string,
+  ): Promise<{ ok: boolean; user_id: string; revoked_before: string }> {
     return requestJson('/api/actions/revoke-sessions', {
       method: 'POST',
       projectId,
@@ -518,7 +554,22 @@ export const dashboardApi = {
     });
   },
 
-  disableUser(projectId: string, userId: string): Promise<{ ok: boolean }> {
+  setUserCustomClaim(
+    projectId: string,
+    userId: string,
+    claims: Record<string, string | number | boolean | null>,
+  ): Promise<{ ok: boolean; user_id: string; claims: Record<string, unknown> }> {
+    return requestJson('/api/actions/custom-claim', {
+      method: 'POST',
+      projectId,
+      body: JSON.stringify({ user_id: userId, claims }),
+    });
+  },
+
+  disableUser(
+    projectId: string,
+    userId: string,
+  ): Promise<{ ok: boolean; user_id: string; disabled: boolean }> {
     return requestJson('/api/actions/disable-user', {
       method: 'POST',
       projectId,
