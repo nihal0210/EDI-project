@@ -70,12 +70,21 @@ export interface GraphNodeDto {
 
 export interface GraphEdgeDto {
   id: string;
-  src: string;
-  dst: string;
+  source?: string;
+  target?: string;
+  src?: string;
+  dst?: string;
   relation: RelationType;
   first_seen: string;
   last_seen: string;
   count: number;
+}
+
+export function getEdgeEndpoints(edge: GraphEdgeDto): { src: string; dst: string } {
+  return {
+    src: edge.source ?? edge.src ?? '',
+    dst: edge.target ?? edge.dst ?? '',
+  };
 }
 
 export interface GraphResponseDto {
