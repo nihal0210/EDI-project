@@ -331,6 +331,37 @@ describe('Admin API routes & seed', () => {
       expect(cpBody.device_limit).toBeNull();
       expect(cpBody.user_devices).toHaveLength(1);
 
+      // Reports generate, list, and PDF export
+      const genReportRes = await app.inject({
+        method: 'POST',
+        url: '/api/reports/generate',
+        headers: { cookie, 'x-project-id': projectId },
+        payload: { period_days: 7 },
+      });
+      expect(genReportRes.statusCode).toBe(201);
+      const genReport = genReportRes.json<{
+        report: { id: string; summary_text: string; metrics: { active_users: number } };
+      }>().report;
+      expect(genReport.summary_text.length).toBeGreaterThan(20);
+      expect(genReport.metrics.active_users).toBe(1);
+
+      const listReportsRes = await app.inject({
+        method: 'GET',
+        url: '/api/reports',
+        headers: { cookie, 'x-project-id': projectId },
+      });
+      expect(listReportsRes.statusCode).toBe(200);
+      expect(listReportsRes.json<{ reports: unknown[] }>().reports).toHaveLength(1);
+
+      const pdfRes = await app.inject({
+        method: 'GET',
+        url: `/api/reports/${genReport.id}/pdf`,
+        headers: { cookie, 'x-project-id': projectId },
+      });
+      expect(pdfRes.statusCode).toBe(200);
+      expect(pdfRes.headers['content-type']).toContain('application/pdf');
+      expect(pdfRes.body.startsWith('%PDF-1.4')).toBe(true);
+
       // Logout clears cookie
       const logoutRes = await app.inject({ method: 'POST', url: '/api/auth/logout' });
       expect(logoutRes.statusCode).toBe(200);

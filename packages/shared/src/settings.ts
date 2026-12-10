@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { LlmProviderSchema } from './enums.js';
 
 const RuleThresholdSchema = z.object({
   count: z.number().int().positive(),
@@ -294,6 +295,7 @@ export const ProjectSettingsSchema = z.object({
     }),
   webhooks_enabled: z.boolean().default(false),
   writeback_enabled: z.boolean().default(false),
+  llm_provider: LlmProviderSchema.default('template'),
 });
 
 export type ProjectSettings = z.infer<typeof ProjectSettingsSchema>;

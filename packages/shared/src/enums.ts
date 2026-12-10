@@ -104,6 +104,6 @@ export const SUGGESTED_ACTIONS = ['none', 'warn', 'challenge', 'limit'] as const
 export const SuggestedActionSchema = z.enum(SUGGESTED_ACTIONS);
 export type SuggestedAction = z.infer<typeof SuggestedActionSchema>;
 
-export const LLM_PROVIDERS = ['template', 'claude', 'gemini'] as const;
+export const LLM_PROVIDERS = ['template', 'claude', 'gemini', 'groq'] as const;
 export const LlmProviderSchema = z.enum(LLM_PROVIDERS);
 export type LlmProvider = z.infer<typeof LlmProviderSchema>;

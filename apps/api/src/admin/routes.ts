@@ -22,6 +22,8 @@ import {
 import { encryptSecret, generateApiKey, generateProjectHmacSecret } from '../crypto/secrets.js';
 import type { RepositoryRegistry } from '../db/index.js';
 import type { GraphService } from '../graph/service.js';
+import { buildReportPdfBuffer } from '../reports/pdf.js';
+import { explainAlertPlainLanguage, generateAndStoreReport } from '../reports/service.js';
 import type { WebhookDispatcher } from '../response/webhooks.js';
 import type { RealtimeHub } from '../response/websocket.js';
 
@@ -683,15 +685,22 @@ export function registerAdminRoutes(app: FastifyInstance, config: AdminRouteConf
         started_at: s.started_at.toISOString(),
         ended_at: s.ended_at ? s.ended_at.toISOString() : null,
       })),
-      alerts: alerts.map((a) => ({
-        id: a.id,
-        rule_or_detector: a.rule_or_detector,
-        severity: a.severity,
-        title: a.title,
-        state: a.state,
-        reasons: a.reasons,
-        created_at: a.created_at.toISOString(),
-      })),
+      alerts: await Promise.all(
+        alerts.map(async (a) => ({
+          id: a.id,
+          rule_or_detector: a.rule_or_detector,
+          severity: a.severity,
+          title: a.title,
+          state: a.state,
+          reasons: a.reasons,
+          plain_summary: await explainAlertPlainLanguage({
+            alert: a,
+            externalUid: user.external_uid,
+            currentRisk: user.current_risk,
+          }),
+          created_at: a.created_at.toISOString(),
+        })),
+      ),
       blast_radius: {
         nodes: blastSnap.nodes.filter((n) => n.id !== user.id),
         edges_count: blastSnap.edges.length,
@@ -910,6 +919,92 @@ export function registerAdminRoutes(app: FastifyInstance, config: AdminRouteConf
       scraping_alerts: scrapingAlerts,
       user_devices: userDevices,
     });
+  });
+
+  app.get('/api/reports', async (request, reply) => {
+    const claims = await requireAdmin(request, reply, config.jwtSecret);
+    if (!claims) return;
+    const projectId = await resolveProjectId(request, reply, claims);
+    if (!projectId) return;
+
+    const reports = await config.repos.responseAndReports.listReports(projectId);
+    return reply.code(200).send({
+      reports: reports.map((r) => ({
+        id: r.id,
+        project_id: r.project_id,
+        period_start: r.period_start.toISOString(),
+        period_end: r.period_end.toISOString(),
+        metrics: r.metrics,
+        summary_text: r.summary_text,
+        created_at: r.created_at.toISOString(),
+      })),
+    });
+  });
+
+  app.post('/api/reports/generate', async (request, reply) => {
+    const claims = await requireAdmin(request, reply, config.jwtSecret);
+    if (!claims) return;
+    const projectId = await resolveProjectId(request, reply, claims);
+    if (!projectId) return;
+
+    const bodySchema = z
+      .object({
+        period_days: z.number().int().positive().max(90).optional(),
+      })
+      .optional();
+    const parsed = bodySchema.safeParse(request.body);
+    const days = parsed.success ? (parsed.data?.period_days ?? 7) : 7;
+
+    const periodEnd = nowFn();
+    const periodStart = new Date(periodEnd.getTime() - days * 86_400_000);
+
+    const report = await generateAndStoreReport({
+      repos: config.repos,
+      projectId,
+      periodStart,
+      periodEnd,
+    });
+
+    await config.repos.projects.appendAuditLog({
+      project_id: projectId,
+      admin_user_id: claims.sub,
+      action: 'report.generated',
+      detail: { report_id: report.id, period_days: days },
+    });
+
+    return reply.code(201).send({
+      report: {
+        id: report.id,
+        project_id: report.project_id,
+        period_start: report.period_start.toISOString(),
+        period_end: report.period_end.toISOString(),
+        metrics: report.metrics,
+        summary_text: report.summary_text,
+        created_at: report.created_at.toISOString(),
+      },
+    });
+  });
+
+  app.get<{ Params: { id: string } }>('/api/reports/:id/pdf', async (request, reply) => {
+    const claims = await requireAdmin(request, reply, config.jwtSecret);
+    if (!claims) return;
+    const projectId = await resolveProjectId(request, reply, claims);
+    if (!projectId) return;
+
+    const reports = await config.repos.responseAndReports.listReports(projectId);
+    const report = reports.find((r) => r.id === request.params.id);
+    if (!report) {
+      return reply.code(404).send({ error: 'Report not found' });
+    }
+
+    const project = await config.repos.projects.getProjectById(projectId);
+    const pdfBuf = buildReportPdfBuffer(report, project?.name ?? 'Watchtower');
+    reply.header('content-type', 'application/pdf');
+    reply.header(
+      'content-disposition',
+      `attachment; filename="watchtower-report-${report.id}.pdf"`,
+    );
+    return reply.code(200).send(pdfBuf);
   });
 
   app.get('/api/webhooks', async (request, reply) => {

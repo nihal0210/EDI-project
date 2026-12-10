@@ -157,6 +157,7 @@ export interface UserInvestigationDto {
     title: string;
     state: AlertState;
     reasons: RiskReasonDto[];
+    plain_summary?: string;
     created_at: string;
   }>;
   blast_radius: {
@@ -234,6 +235,35 @@ export interface ContentProtectionResponseDto {
       last_seen: string;
     }>;
   }>;
+}
+
+export interface WeeklyReportDto {
+  id: string;
+  project_id: string;
+  period_start: string;
+  period_end: string;
+  metrics: {
+    active_users: number;
+    new_users: number;
+    login_success_count: number;
+    login_failed_count: number;
+    login_failure_rate: number;
+    peak_hours: number[][];
+    peak_hour_utc: number | null;
+    top_countries: Array<{ country: string; count: number }>;
+    device_mix: Array<{ device_class: string; count: number }>;
+    new_device_trend: Array<{ day: string; count: number }>;
+    alerts_by_type: Record<string, number>;
+    top_risky_users: Array<{
+      user_id: string;
+      external_uid: string;
+      current_risk: number;
+      current_status: string;
+    }>;
+    content_most_accessed: Array<{ resource: string; count: number }>;
+  };
+  summary_text: string;
+  created_at: string;
 }
 
 export type RealtimeWsEvent =
@@ -432,6 +462,18 @@ export const dashboardApi = {
 
   getContentProtection(projectId: string): Promise<ContentProtectionResponseDto> {
     return requestJson('/api/content-protection', { projectId });
+  },
+
+  listReports(projectId: string): Promise<{ reports: WeeklyReportDto[] }> {
+    return requestJson('/api/reports', { projectId });
+  },
+
+  generateReport(projectId: string, periodDays = 7): Promise<{ report: WeeklyReportDto }> {
+    return requestJson('/api/reports/generate', {
+      method: 'POST',
+      projectId,
+      body: JSON.stringify({ period_days: periodDays }),
+    });
   },
 
   updateAlertState(

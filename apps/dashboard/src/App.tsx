@@ -10,6 +10,7 @@ import type {
 import {
   Activity,
   Bell,
+  FileBarChart2,
   KeyRound,
   Lock,
   LogOut,
@@ -35,6 +36,7 @@ import {
   type RealtimeWsEvent,
   type UserInvestigationDto,
   type WebhookItemDto,
+  type WeeklyReportDto,
 } from './lib/api.js';
 import { AlertsPage } from './pages/AlertsPage.js';
 import { ContentProtectionPage } from './pages/ContentProtectionPage.js';
@@ -42,9 +44,11 @@ import { GraphExplorerPage } from './pages/GraphExplorerPage.js';
 import { LoginPage } from './pages/LoginPage.js';
 import { OnboardingPage } from './pages/OnboardingPage.js';
 import { OverviewPage } from './pages/OverviewPage.js';
+import { ReportsPage } from './pages/ReportsPage.js';
 import { SettingsPage } from './pages/SettingsPage.js';
 
-type ActiveTab = 'overview' | 'graph' | 'alerts' | 'content' | 'onboarding' | 'settings';
+type ActiveTab =
+  'overview' | 'graph' | 'alerts' | 'content' | 'reports' | 'onboarding' | 'settings';
 
 export function App() {
   const [darkMode, setDarkMode] = useState<boolean>(() => {
@@ -69,6 +73,8 @@ export function App() {
   const [contentProtection, setContentProtection] = useState<ContentProtectionResponseDto | null>(
     null,
   );
+  const [reports, setReports] = useState<WeeklyReportDto[]>([]);
+  const [generatingReport, setGeneratingReport] = useState(false);
   const [wsLive, setWsLive] = useState(false);
 
   // Graph Explorer state
@@ -147,16 +153,18 @@ export function App() {
   );
 
   const refreshProjectConfig = useCallback(async (projectId: string) => {
-    const [kRes, sRes, wRes, cpRes] = await Promise.all([
+    const [kRes, sRes, wRes, cpRes, repRes] = await Promise.all([
       dashboardApi.listKeys(projectId),
       dashboardApi.getSettings(projectId),
       dashboardApi.listWebhooks(projectId),
       dashboardApi.getContentProtection(projectId),
+      dashboardApi.listReports(projectId),
     ]);
     setKeys(kRes.keys);
     setSettings(sRes.settings);
     setWebhooks(wRes.webhooks);
     setContentProtection(cpRes);
+    setReports(repRes.reports);
   }, []);
 
   useEffect(() => {
@@ -439,6 +447,7 @@ export function App() {
               ['graph', 'Graph Explorer', Network],
               ['alerts', 'Alerts', Bell],
               ['content', 'Content Protection', Lock],
+              ['reports', 'Reports', FileBarChart2],
               ['onboarding', 'Onboarding & Keys', KeyRound],
               ['settings', 'Settings & Webhooks', Settings],
             ] as const
@@ -522,6 +531,24 @@ export function App() {
               await refreshProjectConfig(activeProjectId);
             }}
             onUpdateAlertState={handleUpdateAlertState}
+            onInvestigateUser={(uid) => {
+              void loadInvestigation(activeProjectId, uid);
+            }}
+          />
+        ) : activeTab === 'reports' ? (
+          <ReportsPage
+            reports={reports}
+            generating={generatingReport}
+            onGenerateReport={async () => {
+              setGeneratingReport(true);
+              try {
+                await dashboardApi.generateReport(activeProjectId, 7);
+                const list = await dashboardApi.listReports(activeProjectId);
+                setReports(list.reports);
+              } finally {
+                setGeneratingReport(false);
+              }
+            }}
             onInvestigateUser={(uid) => {
               void loadInvestigation(activeProjectId, uid);
             }}

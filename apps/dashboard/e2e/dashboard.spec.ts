@@ -309,5 +309,17 @@ test.describe('Phase 7 Dashboard E2E', () => {
     await page.getByTestId('device-limit-input').fill('3');
     await page.getByTestId('save-device-limit-btn').click();
     await expect(page.getByTestId('device-limit-saved')).toContainText('3');
+
+    // 11. Reports tab -> generate weekly report & verify summary, metrics, and PDF export
+    await page.getByTestId('nav-reports').click();
+    await page.getByTestId('generate-report-btn').click();
+    await expect(page.getByTestId('report-summary-card')).toBeVisible({ timeout: 8_000 });
+    await expect(page.getByTestId('export-pdf-link')).toBeVisible();
+    const pdfHref = await page.getByTestId('export-pdf-link').getAttribute('href');
+    expect(pdfHref).toContain('/pdf');
+    const pdfResp = await page.request.get(`${baseUrl}${pdfHref ?? ''}`);
+    expect(pdfResp.status()).toBe(200);
+    const pdfText = (await pdfResp.body()).toString('utf8');
+    expect(pdfText.startsWith('%PDF-1.4')).toBe(true);
   });
 });

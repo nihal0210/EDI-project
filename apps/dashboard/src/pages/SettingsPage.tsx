@@ -1,5 +1,10 @@
 import { useState, type SyntheticEvent } from 'react';
-import type { ProjectSettings, WebhookEventType } from '@watchtower/shared';
+import {
+  LLM_PROVIDERS,
+  type LlmProvider,
+  type ProjectSettings,
+  type WebhookEventType,
+} from '@watchtower/shared';
 import type { WebhookItemDto } from '../lib/api.js';
 
 export interface SettingsPageProps {
@@ -102,6 +107,27 @@ export function SettingsPage({
               }
             />
           </label>
+
+          <div className="flex items-center justify-between rounded-lg border border-slate-200 p-3 dark:border-slate-800">
+            <span>LLM Summary Provider</span>
+            <select
+              aria-label="LLM Summary Provider"
+              value={settings.llm_provider}
+              onChange={(e) => {
+                void handleToggleSetting({
+                  ...settings,
+                  llm_provider: e.target.value as LlmProvider,
+                });
+              }}
+              className="rounded border border-slate-300 bg-white px-2 py-1 text-xs dark:border-slate-700 dark:bg-slate-950"
+            >
+              {LLM_PROVIDERS.map((p) => (
+                <option key={p} value={p}>
+                  {p}
+                </option>
+              ))}
+            </select>
+          </div>
 
           <div className="flex items-center justify-between rounded-lg border border-slate-200 p-3 dark:border-slate-800">
             <span>R1 Failed Login Count Threshold</span>

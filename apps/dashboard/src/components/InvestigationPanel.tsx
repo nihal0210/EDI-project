@@ -155,6 +155,14 @@ export function InvestigationPanel({
                         <div className="text-xs text-slate-500 dark:text-slate-400">
                           {alert.rule_or_detector} · {alert.severity} · {alert.state}
                         </div>
+                        {alert.plain_summary && (
+                          <p
+                            data-testid="alert-plain-summary"
+                            className="mt-1 text-xs text-slate-600 dark:text-slate-300"
+                          >
+                            {alert.plain_summary}
+                          </p>
+                        )}
                       </div>
                       <div className="flex gap-1.5">
                         {alert.state !== 'resolved' && (
