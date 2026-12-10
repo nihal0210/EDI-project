@@ -28,6 +28,7 @@ export * from './response/websocket.js';
 export * from './response/coordinator.js';
 export * from './reports/service.js';
 export * from './reports/pdf.js';
+export * from './ml/client.js';
 export * from './app.js';
 
 export function getApiServiceName(): string {

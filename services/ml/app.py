@@ -1,48 +1,88 @@
-"""Placeholder ML health service for Phase 0 infrastructure verification."""
+"""FastAPI ML anomaly & Markov sequence scoring service (PRD Section 9.7 & 14.11)."""
 
-from http.server import BaseHTTPRequestHandler, HTTPServer
-import json
+from __future__ import annotations
+
 import os
+from pathlib import Path
+import tempfile
 from typing import Any
 
+from fastapi import FastAPI, HTTPException
+from pydantic import BaseModel, Field
+import uvicorn
 
-def build_health_payload() -> dict[str, Any]:
-    """Return the service health status payload."""
+from models import ModelRegistry, score_session_with_bundle
+
+
+class TrainRequest(BaseModel):
+    project_id: str = Field(min_length=1)
+    sessions: list[list[dict[str, Any]]]
+
+
+class ScoreSessionRequest(BaseModel):
+    project_id: str = Field(min_length=1)
+    events: list[dict[str, Any]]
+
+
+def build_health_payload(registry: ModelRegistry | None = None) -> dict[str, Any]:
+    """Return service health status and loaded model metadata."""
+    loaded = registry.loaded_projects() if registry else []
     return {
         "status": "ok",
         "service": "watchtower-ml",
-        "mode": "placeholder",
+        "models_loaded": len(loaded),
+        "loaded_projects": loaded,
     }
 
 
-class HealthHandler(BaseHTTPRequestHandler):
-    """Minimal HTTP handler exposing GET /health."""
+def create_app(model_dir: str | Path | None = None) -> FastAPI:
+    """Create configured FastAPI app with disk-persisted ModelRegistry."""
+    resolved_dir = Path(
+        model_dir
+        or os.environ.get("MODEL_DIR", str(Path(tempfile.gettempdir()) / "watchtower-ml-models"))
+    )
+    registry = ModelRegistry(resolved_dir)
 
-    def do_GET(self) -> None:
-        if self.path == "/health":
-            body = json.dumps(build_health_payload()).encode("utf-8")
-            self.send_response(200)
-            self.send_header("Content-Type", "application/json")
-            self.send_header("Content-Length", str(len(body)))
-            self.end_headers()
-            self.wfile.write(body)
-            return
+    app = FastAPI(title="Watchtower ML Service", version="0.1.0")
+    app.state.registry = registry
 
-        self.send_response(404)
-        self.end_headers()
+    @app.get("/health")
+    def health() -> dict[str, Any]:
+        return build_health_payload(registry)
 
-    def log_message(self, format: str, *args: object) -> None:
-        # Suppress default stderr logging during tests
-        return
+    @app.post("/train")
+    def train(req: TrainRequest) -> dict[str, Any]:
+        try:
+            bundle = registry.train_and_save(req.project_id, req.sessions)
+        except ValueError as err:
+            raise HTTPException(status_code=400, detail=str(err)) from err
+        return {
+            "status": "trained",
+            "project_id": bundle.project_id,
+            "sessions_trained": bundle.sessions_trained,
+            "train_p99_surprise": round(bundle.markov.p99_surprise, 6),
+        }
+
+    @app.post("/score/session")
+    def score_session(req: ScoreSessionRequest) -> dict[str, Any]:
+        bundle = registry.get(req.project_id)
+        if bundle is None or not req.events:
+            return {
+                "trained": bundle is not None,
+                "anomaly_rank": 0.0,
+                "sequence_surprise": 0.0,
+                "p99_surprise": bundle.markov.p99_surprise if bundle else 0.0,
+                "ml_anomaly_triggered": False,
+                "sequence_surprise_triggered": False,
+                "signals": [],
+            }
+        return score_session_with_bundle(bundle, req.events)
+
+    return app
 
 
-def create_server(host: str = "0.0.0.0", port: int = 8000) -> HTTPServer:
-    """Create the HTTPServer bound to host and port."""
-    return HTTPServer((host, port), HealthHandler)
-
+app = create_app()
 
 if __name__ == "__main__":
     port = int(os.environ.get("PORT", "8000"))
-    server = create_server(port=port)
-    print(f"watchtower-ml placeholder listening on port {port}")
-    server.serve_forever()
+    uvicorn.run(app, host="0.0.0.0", port=port)

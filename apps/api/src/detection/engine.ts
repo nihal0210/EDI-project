@@ -1,5 +1,6 @@
 import type { RiskStatus } from '@watchtower/shared';
 import type { AlertRow, EventRow, RepositoryRegistry } from '../db/index.js';
+import type { MlScorerClient } from '../ml/client.js';
 import { AccountSharingDetector } from './accountSharing.js';
 import { BaselineDetector, updateBaselinesForEvent } from './baselines.js';
 import { computeBlastRadiusEvidence, GraphAnalyticsDetector } from './graphAnalytics.js';
@@ -25,6 +26,8 @@ export interface DetectionOutcome {
   createdAlert: AlertRow | null;
   previousStatus: RiskStatus | null;
   externalUid: string | null;
+  mlAvailable?: boolean;
+  mlUnavailableReason?: string;
 }
 
 export class DetectionEngine {
@@ -33,6 +36,7 @@ export class DetectionEngine {
   public constructor(
     private readonly repos: RepositoryRegistry,
     detectors?: Detector[],
+    private readonly mlClient?: MlScorerClient,
   ) {
     this.detectors = detectors ?? createDefaultDetectors();
   }
@@ -102,6 +106,49 @@ export class DetectionEngine {
     for (const detector of this.detectors) {
       const found = await detector.evaluate(ctx);
       candidates.push(...found);
+    }
+
+    let mlAvailable: boolean | undefined;
+    let mlUnavailableReason: string | undefined;
+
+    if (this.mlClient && event.user_id && event.session_id) {
+      const [recentEvents, ipMap, allResources] = await Promise.all([
+        ctx.listUserEventsInWindow(86_400, event.ts),
+        ctx.listProjectIps(),
+        this.repos.entities.listResources(project.id),
+      ]);
+      const resMap = new Map(allResources.map((r) => [r.id, r]));
+      const sessionEvents = recentEvents
+        .filter((ev) => ev.session_id === event.session_id)
+        .map((ev) => ({
+          type: ev.type,
+          timestamp: ev.ts.toISOString(),
+          resource: ev.resource_id ? (resMap.get(ev.resource_id)?.name ?? null) : null,
+          ip_hash: ev.ip_id ? (ipMap.get(ev.ip_id)?.ip_hash ?? null) : null,
+          status: ev.status,
+          meta: ev.meta,
+        }));
+
+      const mlRes = await this.mlClient.scoreSession({
+        projectId: project.id,
+        events: sessionEvents,
+      });
+
+      mlAvailable = mlRes.available;
+      mlUnavailableReason = mlRes.unavailableReason;
+
+      if (mlRes.available) {
+        for (const sig of mlRes.signals) {
+          candidates.push({
+            detector: sig.detector,
+            signal_type: sig.signal_type,
+            probability: sig.probability,
+            evidence: sig.evidence,
+            suppress_seconds: 300,
+            summary: sig.summary,
+          });
+        }
+      }
     }
 
     const emittedSignals: CandidateSignal[] = [];
@@ -221,13 +268,39 @@ export class DetectionEngine {
       maxAgeMinutes,
     });
 
+    const snapshotReasons = risk.reasons.map((r) => ({ ...r }));
+    if (mlAvailable === false) {
+      if (snapshotReasons[0]) {
+        snapshotReasons[0] = {
+          ...snapshotReasons[0],
+          evidence: {
+            ...(snapshotReasons[0].evidence ?? {}),
+            ml_status: 'unavailable',
+            ml_error: mlUnavailableReason ?? 'ML service unreachable',
+          },
+        };
+      } else {
+        snapshotReasons.push({
+          signal: 'ml_service_unavailable',
+          detector: 'ml_client',
+          probability: 0,
+          decayed_probability: 0,
+          summary: `ML service unavailable (${mlUnavailableReason ?? 'unreachable'}); rule and baseline detectors active`,
+          evidence: {
+            ml_status: 'unavailable',
+            ml_error: mlUnavailableReason ?? 'ML service unreachable',
+          },
+        });
+      }
+    }
+
     await this.repos.detection.insertRiskSnapshot({
       project_id: project.id,
       user_id: event.user_id,
       ts: event.ts,
       score: risk.score,
       status: risk.status,
-      reasons: risk.reasons,
+      reasons: snapshotReasons,
     });
     await this.repos.entities.updateMonitoredUserRisk(
       project.id,
@@ -276,6 +349,8 @@ export class DetectionEngine {
       createdAlert,
       previousStatus,
       externalUid,
+      mlAvailable,
+      mlUnavailableReason,
     };
   }
 

@@ -1,32 +1,34 @@
-"""Unit tests for the Phase 0 ML service placeholder."""
+"""Unit tests for Watchtower FastAPI ML service /health endpoint."""
 
-import json
-import threading
+from __future__ import annotations
+
+import tempfile
 import unittest
-import urllib.request
 
-from app import build_health_payload, create_server
+from fastapi.testclient import TestClient
+
+from app import build_health_payload, create_app
+from models import ModelRegistry
 
 
 class MlHealthTest(unittest.TestCase):
     def test_health_payload(self) -> None:
-        payload = build_health_payload()
-        self.assertEqual(payload["status"], "ok")
-        self.assertEqual(payload["service"], "watchtower-ml")
+        with tempfile.TemporaryDirectory() as tmpdir:
+            registry = ModelRegistry(tmpdir)
+            payload = build_health_payload(registry)
+            self.assertEqual(payload["status"], "ok")
+            self.assertEqual(payload["service"], "watchtower-ml")
+            self.assertEqual(payload["models_loaded"], 0)
 
     def test_health_endpoint(self) -> None:
-        server = create_server(host="127.0.0.1", port=0)
-        port = server.server_address[1]
-        thread = threading.Thread(target=server.serve_forever, daemon=True)
-        thread.start()
-        try:
-            with urllib.request.urlopen(f"http://127.0.0.1:{port}/health", timeout=2) as resp:
-                self.assertEqual(resp.status, 200)
-                body = json.loads(resp.read().decode("utf-8"))
-                self.assertEqual(body["status"], "ok")
-        finally:
-            server.shutdown()
-            server.server_close()
+        with tempfile.TemporaryDirectory() as tmpdir:
+            app = create_app(model_dir=tmpdir)
+            client = TestClient(app)
+            resp = client.get("/health")
+            self.assertEqual(resp.status_code, 200)
+            body = resp.json()
+            self.assertEqual(body["status"], "ok")
+            self.assertEqual(body["service"], "watchtower-ml")
 
 
 if __name__ == "__main__":

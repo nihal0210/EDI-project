@@ -13,6 +13,7 @@ import { createGeoResolver } from './enrichment/geo.js';
 import { GraphService } from './graph/service.js';
 import { LiveHealthChecker } from './health.js';
 import { RedisRateLimiter } from './ingestion/rateLimit.js';
+import { HttpMlScorerClient } from './ml/client.js';
 import { BullMqEventQueue } from './pipeline/queue.js';
 import { ResponseCoordinator } from './response/coordinator.js';
 import { WebhookDispatcher } from './response/webhooks.js';
@@ -48,7 +49,9 @@ export async function startServerFromEnv(): Promise<{
   const encryptionKey = parseEncryptionKey(encKeyHex);
   const jwtSecret = process.env['SESSION_JWT_SECRET'] ?? 'watchtower-dev-jwt-secret';
   const rateLimiter = new RedisRateLimiter(redis);
-  const detectionEngine = new DetectionEngine(repos);
+  const mlUrl = process.env['ML_SERVICE_URL'];
+  const mlClient = mlUrl && mlUrl.trim().length > 0 ? new HttpMlScorerClient(mlUrl) : undefined;
+  const detectionEngine = new DetectionEngine(repos, undefined, mlClient);
   const graphService = new GraphService(repos);
   const realtimeHub = new RealtimeHub(jwtSecret);
   const webhookDispatcher = new WebhookDispatcher({ repos, encryptionKey });
