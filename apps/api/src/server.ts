@@ -1,0 +1,77 @@
+import fs from 'node:fs';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+import dotenv from 'dotenv';
+import { Redis } from 'ioredis';
+import { Pool } from 'pg';
+import { buildApp } from './app.js';
+import { parseEncryptionKey } from './crypto/secrets.js';
+import { createPgRepositories } from './db/index.js';
+import { createGeoResolver } from './enrichment/geo.js';
+import { LiveHealthChecker } from './health.js';
+import { RedisRateLimiter } from './ingestion/rateLimit.js';
+
+function loadRootEnv(): void {
+  const currentDir = path.dirname(fileURLToPath(import.meta.url));
+  const envPath = path.resolve(currentDir, '../../../.env');
+  if (fs.existsSync(envPath)) {
+    dotenv.config({ path: envPath });
+  }
+}
+
+export async function startServerFromEnv(): Promise<{
+  close: () => Promise<void>;
+  address: string;
+}> {
+  loadRootEnv();
+  const databaseUrl = process.env['DATABASE_URL'];
+  const redisUrl = process.env['REDIS_URL'];
+  const encKeyHex = process.env['APP_ENCRYPTION_KEY'];
+  if (!databaseUrl || !redisUrl || !encKeyHex) {
+    throw new Error('DATABASE_URL, REDIS_URL, and APP_ENCRYPTION_KEY are required');
+  }
+
+  const pool = new Pool({ connectionString: databaseUrl });
+  const redis = new Redis(redisUrl);
+  const repos = createPgRepositories(pool);
+  const geoResolver = await createGeoResolver(
+    process.env['GEO_PROVIDER'],
+    process.env['MAXMIND_DB_PATH'],
+  );
+  const rateLimiter = new RedisRateLimiter(redis);
+  const healthChecker = new LiveHealthChecker(pool, redis, process.env['ML_SERVICE_URL']);
+  const encryptionKey = parseEncryptionKey(encKeyHex);
+  const nodeEnv = process.env['NODE_ENV'] ?? 'development';
+  const port = Number.parseInt(process.env['PORT'] ?? '3000', 10);
+
+  const app = buildApp({
+    repos,
+    geoResolver,
+    rateLimiter,
+    healthChecker,
+    encryptionKey,
+    nodeEnv,
+    logger: true,
+  });
+
+  const address = await app.listen({ port, host: '0.0.0.0' });
+  return {
+    address,
+    close: async () => {
+      await app.close();
+      await redis.quit();
+      await pool.end();
+    },
+  };
+}
+
+const isEntrypoint =
+  process.argv[1] !== undefined &&
+  path.resolve(process.argv[1]) === path.resolve(fileURLToPath(import.meta.url));
+
+if (isEntrypoint) {
+  startServerFromEnv().catch((err: unknown) => {
+    console.error(err);
+    process.exitCode = 1;
+  });
+}

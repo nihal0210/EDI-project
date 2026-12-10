@@ -12,7 +12,11 @@
   "dependencies": {
     "@watchtower/shared": "0.1.0",
     "dotenv": "18.0.10",
+    "fastify": "5.12.8",
+    "ioredis": "6.1.1",
+    "maxmind": "5.1.1",
     "pg": "8.23.1",
+    "ua-parser-js": "2.0.11",
     "zod": "4.6.7"
   },
   "devDependencies": {

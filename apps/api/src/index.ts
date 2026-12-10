@@ -1,6 +1,13 @@
 import { WATCHTOWER_VERSION } from '@watchtower/shared';
 
 export * from './db/index.js';
+export * from './crypto/secrets.js';
+export * from './enrichment/geo.js';
+export * from './enrichment/ua.js';
+export * from './health.js';
+export * from './ingestion/rateLimit.js';
+export * from './ingestion/service.js';
+export * from './app.js';
 
 export function getApiServiceName(): string {
   return `@watchtower/api@${WATCHTOWER_VERSION}`;
