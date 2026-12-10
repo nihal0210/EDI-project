@@ -3,10 +3,14 @@
   "version": "0.1.0",
   "private": true,
   "type": "module",
+  "exports": {
+    ".": "./src/index.ts"
+  },
   "scripts": {
     "typecheck": "tsc --noEmit",
     "test": "vitest run",
-    "sandbox": "tsx src/sandbox.ts"
+    "sandbox": "tsx src/sandbox.ts",
+    "sim": "tsx src/cli.ts"
   },
   "dependencies": {
     "@watchtower/shared": "0.1.0"

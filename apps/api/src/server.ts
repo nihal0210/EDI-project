@@ -7,6 +7,7 @@ import { Pool } from 'pg';
 import { buildApp } from './app.js';
 import { parseEncryptionKey } from './crypto/secrets.js';
 import { createPgRepositories } from './db/index.js';
+import { DetectionEngine } from './detection/engine.js';
 import { createGeoResolver } from './enrichment/geo.js';
 import { LiveHealthChecker } from './health.js';
 import { RedisRateLimiter } from './ingestion/rateLimit.js';
@@ -40,7 +41,20 @@ export async function startServerFromEnv(): Promise<{
     process.env['MAXMIND_DB_PATH'],
   );
   const rateLimiter = new RedisRateLimiter(redis);
-  const eventQueue = new BullMqEventQueue({ redisUrl, repos });
+  const detectionEngine = new DetectionEngine(repos);
+  const eventQueue = new BullMqEventQueue({
+    redisUrl,
+    repos,
+    hooks: {
+      onEventProcessed: async (event) => {
+        await detectionEngine.processEvent(event);
+      },
+    },
+  });
+  const decayTimer = setInterval(() => {
+    void detectionEngine.runDecayTick(new Date());
+  }, 60_000);
+  decayTimer.unref();
   const healthChecker = new LiveHealthChecker(pool, redis, process.env['ML_SERVICE_URL']);
   const encryptionKey = parseEncryptionKey(encKeyHex);
   const nodeEnv = process.env['NODE_ENV'] ?? 'development';
@@ -63,6 +77,7 @@ export async function startServerFromEnv(): Promise<{
   return {
     address,
     close: async () => {
+      clearInterval(decayTimer);
       await app.close();
       await eventQueue.close();
       await redis.quit();

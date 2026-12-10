@@ -1,0 +1,190 @@
+import type { EventRow, RepositoryRegistry } from '../db/index.js';
+import { computeUserRisk, severityFromRiskAndSignal, type RiskEvaluation } from './risk.js';
+import { createPhase5Rules } from './rules.js';
+import { createDetectorContext, type CandidateSignal, type Detector } from './types.js';
+
+export interface DetectionOutcome {
+  emittedSignals: CandidateSignal[];
+  risk: RiskEvaluation | null;
+  alertCreated: boolean;
+}
+
+export class DetectionEngine {
+  private readonly detectors: Detector[];
+
+  public constructor(
+    private readonly repos: RepositoryRegistry,
+    detectors?: Detector[],
+  ) {
+    this.detectors = detectors ?? createPhase5Rules();
+  }
+
+  private async isSuppressed(
+    projectId: string,
+    userId: string,
+    detector: string,
+    signalType: string,
+    asOf: Date,
+    suppressSeconds: number,
+  ): Promise<boolean> {
+    if (suppressSeconds <= 0) return false;
+    const existing = await this.repos.detection.listSignals(projectId, userId);
+    const windowMs = suppressSeconds * 1000;
+    const asOfMs = asOf.getTime();
+
+    return existing.some((sig) => {
+      if (sig.detector !== detector || sig.signal_type !== signalType) return false;
+      const diffMs = asOfMs - sig.created_at.getTime();
+      return diffMs >= 0 && diffMs < windowMs;
+    });
+  }
+
+  public async processEvent(event: EventRow): Promise<DetectionOutcome> {
+    const project = await this.repos.projects.getProjectById(event.project_id);
+    if (!project) {
+      return { emittedSignals: [], risk: null, alertCreated: false };
+    }
+
+    const ctx = createDetectorContext(this.repos, project.id, event, project.settings);
+    const candidates: CandidateSignal[] = [];
+
+    for (const detector of this.detectors) {
+      const found = await detector.evaluate(ctx);
+      candidates.push(...found);
+    }
+
+    const emittedSignals: CandidateSignal[] = [];
+    const maxAgeMinutes = project.settings.thresholds.signal_max_age_minutes;
+    const expiresAt = new Date(event.ts.getTime() + maxAgeMinutes * 60_000);
+
+    for (const candidate of candidates) {
+      if (event.user_id) {
+        const suppressed = await this.isSuppressed(
+          project.id,
+          event.user_id,
+          candidate.detector,
+          candidate.signal_type,
+          event.ts,
+          candidate.suppress_seconds,
+        );
+        if (suppressed) continue;
+      }
+
+      await this.repos.detection.insertSignal({
+        project_id: project.id,
+        user_id: event.user_id,
+        entity_type: candidate.entity_type ?? 'USER',
+        entity_id: candidate.entity_id ?? event.user_id,
+        detector: candidate.detector,
+        signal_type: candidate.signal_type,
+        probability: candidate.probability,
+        created_at: event.ts,
+        expires_at: expiresAt,
+        evidence: {
+          ...candidate.evidence,
+          summary: candidate.summary,
+        },
+      });
+      emittedSignals.push(candidate);
+    }
+
+    if (!event.user_id) {
+      return { emittedSignals, risk: null, alertCreated: false };
+    }
+
+    const activeSignals = await this.repos.detection.listActiveSignals(
+      project.id,
+      event.user_id,
+      event.ts,
+      maxAgeMinutes,
+    );
+    const risk = computeUserRisk(activeSignals, event.ts, {
+      halfLifeMinutes: project.settings.thresholds.risk_half_life_minutes,
+      maxAgeMinutes,
+    });
+
+    await this.repos.detection.insertRiskSnapshot({
+      project_id: project.id,
+      user_id: event.user_id,
+      ts: event.ts,
+      score: risk.score,
+      status: risk.status,
+      reasons: risk.reasons,
+    });
+    await this.repos.entities.updateMonitoredUserRisk(
+      project.id,
+      event.user_id,
+      risk.score,
+      risk.status,
+    );
+
+    let alertCreated = false;
+    if (emittedSignals.length > 0) {
+      const topSignal = emittedSignals.reduce((best, cur) =>
+        cur.probability > best.probability ? cur : best,
+      );
+      const severity = severityFromRiskAndSignal(risk.score, topSignal.probability);
+      await this.repos.detection.createAlert({
+        project_id: project.id,
+        user_id: event.user_id,
+        rule_or_detector: topSignal.detector,
+        severity,
+        title: topSignal.summary,
+        reasons: risk.reasons,
+        state: 'open',
+        created_at: event.ts,
+      });
+      alertCreated = true;
+    }
+
+    return { emittedSignals, risk, alertCreated };
+  }
+
+  /**
+   * Re-evaluates all monitored users with non-zero current_risk at `now` so signal decay updates scores without new events.
+   */
+  public async runDecayTick(now: Date = new Date()): Promise<number> {
+    const projects = await this.repos.projects.listProjects();
+    let updatedCount = 0;
+
+    for (const project of projects) {
+      const users = await this.repos.entities.listMonitoredUsers(project.id);
+      const halfLifeMinutes = project.settings.thresholds.risk_half_life_minutes;
+      const maxAgeMinutes = project.settings.thresholds.signal_max_age_minutes;
+
+      for (const user of users) {
+        if (user.current_risk <= 0) continue;
+        const activeSignals = await this.repos.detection.listActiveSignals(
+          project.id,
+          user.id,
+          now,
+          maxAgeMinutes,
+        );
+        const evaluated = computeUserRisk(activeSignals, now, {
+          halfLifeMinutes,
+          maxAgeMinutes,
+        });
+
+        if (evaluated.score !== user.current_risk || evaluated.status !== user.current_status) {
+          await this.repos.detection.insertRiskSnapshot({
+            project_id: project.id,
+            user_id: user.id,
+            ts: now,
+            score: evaluated.score,
+            status: evaluated.status,
+            reasons: evaluated.reasons,
+          });
+          await this.repos.entities.updateMonitoredUserRisk(
+            project.id,
+            user.id,
+            evaluated.score,
+            evaluated.status,
+          );
+          updatedCount += 1;
+        }
+      }
+    }
+
+    return updatedCount;
+  }
+}

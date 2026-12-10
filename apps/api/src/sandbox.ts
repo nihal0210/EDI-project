@@ -4,10 +4,10 @@ import { fileURLToPath } from 'node:url';
 import { DEFAULT_PROJECT_SETTINGS } from '@watchtower/shared';
 import {
   createInMemoryRepositories,
+  DetectionEngine,
   encryptSecret,
   FixtureResolver,
   generateProjectHmacSecret,
-  GraphService,
   IngestionService,
   InlineEventQueue,
   parseEncryptionKey,
@@ -22,13 +22,14 @@ interface FixtureItem {
   device_id: string;
   resource?: string;
   status: string;
+  error_code?: string;
   source: string;
   debug_ip: string;
 }
 
 async function main(): Promise<void> {
   const currentDir = path.dirname(fileURLToPath(import.meta.url));
-  const fixturePath = path.resolve(currentDir, '../fixtures/phase4-events.json');
+  const fixturePath = path.resolve(currentDir, '../fixtures/phase5-events.json');
   const fixtures = JSON.parse(fs.readFileSync(fixturePath, 'utf8')) as FixtureItem[];
 
   const repos = createInMemoryRepositories();
@@ -36,12 +37,17 @@ async function main(): Promise<void> {
     '0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef',
   );
   const project = await repos.projects.createProject({
-    name: 'Phase4 Graph Sandbox',
+    name: 'Phase5 Detection Sandbox',
     settings: DEFAULT_PROJECT_SETTINGS,
     hmac_secret_encrypted: encryptSecret(generateProjectHmacSecret(), encKey),
   });
 
-  const queue = new InlineEventQueue(repos);
+  const engine = new DetectionEngine(repos);
+  const queue = new InlineEventQueue(repos, {
+    onEventProcessed: async (event) => {
+      await engine.processEvent(event);
+    },
+  });
   const ingestion = new IngestionService({
     repos,
     geoResolver: new FixtureResolver(),
@@ -62,35 +68,29 @@ async function main(): Promise<void> {
     });
   }
 
-  const graphService = new GraphService(repos);
-  const t1 = new Date('2026-12-10T10:02:00.000Z');
-  const t2 = new Date('2026-12-10T10:07:00.000Z');
-  const t3 = new Date('2026-12-10T10:20:00.000Z');
-
-  const [g1, g2, g3] = await Promise.all([
-    graphService.getGraphAt(project.id, t1),
-    graphService.getGraphAt(project.id, t2),
-    graphService.getGraphAt(project.id, t3),
-  ]);
+  const users = await repos.entities.listMonitoredUsers(project.id);
+  const signals = await repos.detection.listSignals(project.id);
+  const alerts = await repos.detection.listAlerts(project.id);
 
   console.log(
     JSON.stringify(
       {
-        T1: {
-          as_of: g1.as_of,
-          nodes: g1.nodes.map((n) => `${n.type}:${n.label}`),
-          edges: g1.edges.map((e) => `${e.relation}(${String(e.count)})`),
-        },
-        T2: {
-          as_of: g2.as_of,
-          nodes: g2.nodes.map((n) => `${n.type}:${n.label}`),
-          edges: g2.edges.map((e) => `${e.relation}(${String(e.count)})`),
-        },
-        T3: {
-          as_of: g3.as_of,
-          nodes: g3.nodes.map((n) => `${n.type}:${n.label}`),
-          edges: g3.edges.map((e) => `${e.relation}(${String(e.count)})`),
-        },
+        users: users.map((u) => ({
+          uid: u.external_uid,
+          risk: u.current_risk,
+          status: u.current_status,
+        })),
+        signals: signals.map((s) => ({
+          detector: s.detector,
+          signal_type: s.signal_type,
+          probability: s.probability,
+        })),
+        alerts: alerts.map((a) => ({
+          rule: a.rule_or_detector,
+          severity: a.severity,
+          title: a.title,
+          reasons: a.reasons,
+        })),
       },
       null,
       2,
