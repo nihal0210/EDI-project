@@ -72,7 +72,7 @@ export type RelationType = z.infer<typeof RelationTypeSchema>;
 
 export const ALERT_STATES = ['open', 'investigating', 'resolved', 'false_positive'] as const;
 export const AlertStateSchema = z.enum(ALERT_STATES);
-export type AlertState = z.infer<typeof ALERT_STATES>;
+export type AlertState = z.infer<typeof AlertStateSchema>;
 
 export const ALERT_SEVERITIES = ['low', 'medium', 'high', 'critical'] as const;
 export const AlertSeveritySchema = z.enum(ALERT_SEVERITIES);

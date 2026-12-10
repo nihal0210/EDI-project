@@ -1,13 +1,17 @@
 import Fastify, { type FastifyInstance } from 'fastify';
+import cookie from '@fastify/cookie';
 import cors from '@fastify/cors';
 import { MAX_INGEST_PAYLOAD_BYTES } from '@watchtower/shared';
+import { registerAdminRoutes } from './admin/routes.js';
 import type { EventRow, RepositoryRegistry } from './db/index.js';
 import type { GeoResolver } from './enrichment/geo.js';
+import { GraphService } from './graph/service.js';
 import type { HealthChecker } from './health.js';
 import type { RateLimiter } from './ingestion/rateLimit.js';
 import { registerIngestionRoutes } from './ingestion/routes.js';
 import { IngestionService } from './ingestion/service.js';
 import { registerDecisionRoutes } from './response/decisionRoutes.js';
+import type { WebhookDispatcher } from './response/webhooks.js';
 import type { RealtimeHub } from './response/websocket.js';
 
 export interface BuildAppOptions {
@@ -17,6 +21,9 @@ export interface BuildAppOptions {
   healthChecker: HealthChecker;
   encryptionKey: Buffer;
   nodeEnv: string;
+  jwtSecret?: string;
+  graphService?: GraphService;
+  webhookDispatcher?: WebhookDispatcher;
   trustProxy?: boolean;
   rateLimitMax?: number;
   rateLimitWindowSeconds?: number;
@@ -33,12 +40,16 @@ export function buildApp(options: BuildAppOptions): FastifyInstance {
     trustProxy: options.trustProxy ?? false,
   });
 
+  void app.register(cookie);
   void app.register(cors, {
     origin: true,
     methods: ['GET', 'POST', 'PUT', 'PATCH', 'DELETE', 'OPTIONS'],
     allowedHeaders: ['Content-Type', 'Authorization', 'X-Debug-IP'],
     credentials: true,
   });
+
+  const graphService = options.graphService ?? new GraphService(options.repos);
+  const jwtSecret = options.jwtSecret ?? 'watchtower-dev-jwt-secret';
 
   const ingestionService = new IngestionService({
     repos: options.repos,
@@ -60,6 +71,17 @@ export function buildApp(options: BuildAppOptions): FastifyInstance {
 
   registerDecisionRoutes(app, {
     repos: options.repos,
+    nowFn: options.nowFn,
+  });
+
+  registerAdminRoutes(app, {
+    repos: options.repos,
+    graphService,
+    encryptionKey: options.encryptionKey,
+    jwtSecret,
+    nodeEnv: options.nodeEnv,
+    realtimeHub: options.realtimeHub,
+    webhookDispatcher: options.webhookDispatcher,
     nowFn: options.nowFn,
   });
 

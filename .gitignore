@@ -32,3 +32,5 @@ firestore-debug.log
 ui-debug.log
 .firebase/
 tmp/
+test-results/
+playwright-report/

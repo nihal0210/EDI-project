@@ -185,6 +185,18 @@ export class PgProjectsRepository implements ProjectsRepository {
     return res.rows.map((r) => mapAdminUserRow(r as Record<string, unknown>));
   }
 
+  public async updateAdminUserProjects(
+    adminId: string,
+    projectIds: string[],
+  ): Promise<AdminUserRow | null> {
+    const res = await this.pool.query(
+      'UPDATE admin_users SET project_ids = $2 WHERE id = $1 RETURNING *',
+      [adminId, projectIds],
+    );
+    const row = res.rows[0] as Record<string, unknown> | undefined;
+    return row ? mapAdminUserRow(row) : null;
+  }
+
   public async appendAuditLog(input: {
     id?: string;
     project_id: string | null;

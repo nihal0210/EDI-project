@@ -5,6 +5,7 @@ import dotenv from 'dotenv';
 import { Redis } from 'ioredis';
 import { Pool } from 'pg';
 import { buildApp } from './app.js';
+import { ensureDefaultAdminUser } from './admin/seed.js';
 import { parseEncryptionKey } from './crypto/secrets.js';
 import { createPgRepositories } from './db/index.js';
 import { DetectionEngine } from './detection/engine.js';
@@ -75,6 +76,15 @@ export async function startServerFromEnv(): Promise<{
   const nodeEnv = process.env['NODE_ENV'] ?? 'development';
   const port = Number.parseInt(process.env['PORT'] ?? '3000', 10);
 
+  if (process.env['SEED_DEFAULT_ADMIN'] !== 'false') {
+    await ensureDefaultAdminUser({
+      repos,
+      encryptionKey,
+      email: process.env['ADMIN_EMAIL'],
+      password: process.env['ADMIN_PASSWORD'],
+    });
+  }
+
   const app = buildApp({
     repos,
     geoResolver,
@@ -82,6 +92,9 @@ export async function startServerFromEnv(): Promise<{
     healthChecker,
     encryptionKey,
     nodeEnv,
+    jwtSecret,
+    graphService,
+    webhookDispatcher,
     realtimeHub,
     logger: true,
     onEventStored: async (event) => {

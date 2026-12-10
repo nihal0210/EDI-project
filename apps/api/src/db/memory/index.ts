@@ -173,6 +173,16 @@ class MemoryProjectsRepository implements ProjectsRepository {
     );
   }
 
+  public updateAdminUserProjects(
+    adminId: string,
+    projectIds: string[],
+  ): Promise<AdminUserRow | null> {
+    const user = this.adminUsers.get(adminId);
+    if (!user) return Promise.resolve(null);
+    user.project_ids = [...projectIds];
+    return Promise.resolve(structuredClone(user));
+  }
+
   public appendAuditLog(input: {
     id?: string;
     project_id: string | null;

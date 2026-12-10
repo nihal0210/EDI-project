@@ -4,11 +4,33 @@
   "private": true,
   "type": "module",
   "scripts": {
+    "dev": "vite",
+    "build": "vite build",
     "typecheck": "tsc --noEmit",
-    "test": "vitest run",
+    "test": "vitest run --exclude e2e/**",
+    "test:e2e": "playwright test",
     "sandbox": "tsx src/sandbox.ts"
   },
   "dependencies": {
-    "@watchtower/shared": "0.1.0"
+    "@watchtower/shared": "0.1.0",
+    "cytoscape": "3.35.1",
+    "lucide-react": "1.89.0",
+    "react": "19.3.1",
+    "react-dom": "19.3.1",
+    "recharts": "3.11.3"
+  },
+  "devDependencies": {
+    "@playwright/test": "1.65.2",
+    "@tailwindcss/vite": "4.3.5",
+    "@types/cytoscape": "3.31.0",
+    "@types/pg": "8.23.1",
+    "@types/react": "19.3.3",
+    "@types/react-dom": "19.3.0",
+    "@vitejs/plugin-react": "6.3.1",
+    "@watchtower/api": "0.1.0",
+    "ioredis": "6.1.1",
+    "pg": "8.23.1",
+    "tailwindcss": "4.3.5",
+    "vite": "8.4.2"
   }
 }

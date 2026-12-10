@@ -403,6 +403,11 @@ export function defineRepositoryContractTests(
         expect(await repos.projects.listApiKeys(projectB.id)).toEqual([]);
         expect(await repos.projects.revokeApiKey(projectB.id, keyA.id)).toBeNull();
         expect(await repos.projects.listAdminUsersByProject(projectB.id)).toEqual([]);
+        const updatedAdminA = await repos.projects.updateAdminUserProjects(adminA.id, [
+          projectA.id,
+          projectB.id,
+        ]);
+        expect(updatedAdminA?.project_ids).toEqual([projectA.id, projectB.id]);
         expect(await repos.projects.listAuditLogs(projectB.id)).toEqual([]);
 
         expect(await repos.entities.getMonitoredUserById(projectB.id, userA.id)).toBeNull();

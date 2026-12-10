@@ -68,6 +68,7 @@ export interface ProjectsRepository {
   }): Promise<AdminUserRow>;
   findAdminUserByEmail(email: string): Promise<AdminUserRow | null>;
   listAdminUsersByProject(projectId: string): Promise<AdminUserRow[]>;
+  updateAdminUserProjects(adminId: string, projectIds: string[]): Promise<AdminUserRow | null>;
 
   appendAuditLog(input: {
     id?: string;

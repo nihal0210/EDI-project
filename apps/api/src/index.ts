@@ -2,7 +2,10 @@ import { WATCHTOWER_VERSION } from '@watchtower/shared';
 
 export * from './db/index.js';
 export * from './crypto/secrets.js';
+export * from './auth/password.js';
 export * from './auth/session.js';
+export * from './admin/routes.js';
+export * from './admin/seed.js';
 export * from './enrichment/geo.js';
 export * from './enrichment/ua.js';
 export * from './health.js';
