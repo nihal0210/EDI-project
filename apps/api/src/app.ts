@@ -7,6 +7,8 @@ import type { HealthChecker } from './health.js';
 import type { RateLimiter } from './ingestion/rateLimit.js';
 import { registerIngestionRoutes } from './ingestion/routes.js';
 import { IngestionService } from './ingestion/service.js';
+import { registerDecisionRoutes } from './response/decisionRoutes.js';
+import type { RealtimeHub } from './response/websocket.js';
 
 export interface BuildAppOptions {
   repos: RepositoryRegistry;
@@ -20,6 +22,7 @@ export interface BuildAppOptions {
   rateLimitWindowSeconds?: number;
   nowFn?: () => Date;
   onEventStored?: (event: EventRow) => Promise<void>;
+  realtimeHub?: RealtimeHub;
   logger?: boolean;
 }
 
@@ -54,6 +57,15 @@ export function buildApp(options: BuildAppOptions): FastifyInstance {
     rateLimitMax: options.rateLimitMax ?? 1000,
     rateLimitWindowSeconds: options.rateLimitWindowSeconds ?? 60,
   });
+
+  registerDecisionRoutes(app, {
+    repos: options.repos,
+    nowFn: options.nowFn,
+  });
+
+  if (options.realtimeHub) {
+    options.realtimeHub.attachToFastify(app);
+  }
 
   app.get('/v1/health', async (_request, reply) => {
     const [dbOk, redisOk, mlOk] = await Promise.all([

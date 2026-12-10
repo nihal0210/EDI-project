@@ -9,9 +9,13 @@ import { parseEncryptionKey } from './crypto/secrets.js';
 import { createPgRepositories } from './db/index.js';
 import { DetectionEngine } from './detection/engine.js';
 import { createGeoResolver } from './enrichment/geo.js';
+import { GraphService } from './graph/service.js';
 import { LiveHealthChecker } from './health.js';
 import { RedisRateLimiter } from './ingestion/rateLimit.js';
 import { BullMqEventQueue } from './pipeline/queue.js';
+import { ResponseCoordinator } from './response/coordinator.js';
+import { WebhookDispatcher } from './response/webhooks.js';
+import { RealtimeHub } from './response/websocket.js';
 
 function loadRootEnv(): void {
   const currentDir = path.dirname(fileURLToPath(import.meta.url));
@@ -40,14 +44,26 @@ export async function startServerFromEnv(): Promise<{
     process.env['GEO_PROVIDER'],
     process.env['MAXMIND_DB_PATH'],
   );
+  const encryptionKey = parseEncryptionKey(encKeyHex);
+  const jwtSecret = process.env['SESSION_JWT_SECRET'] ?? 'watchtower-dev-jwt-secret';
   const rateLimiter = new RedisRateLimiter(redis);
   const detectionEngine = new DetectionEngine(repos);
+  const graphService = new GraphService(repos);
+  const realtimeHub = new RealtimeHub(jwtSecret);
+  const webhookDispatcher = new WebhookDispatcher({ repos, encryptionKey });
+  const coordinator = new ResponseCoordinator({
+    repos,
+    detectionEngine,
+    graphService,
+    realtimeHub,
+    webhookDispatcher,
+  });
   const eventQueue = new BullMqEventQueue({
     redisUrl,
     repos,
     hooks: {
       onEventProcessed: async (event) => {
-        await detectionEngine.processEvent(event);
+        await coordinator.handleProcessedEvent(event);
       },
     },
   });
@@ -56,7 +72,6 @@ export async function startServerFromEnv(): Promise<{
   }, 60_000);
   decayTimer.unref();
   const healthChecker = new LiveHealthChecker(pool, redis, process.env['ML_SERVICE_URL']);
-  const encryptionKey = parseEncryptionKey(encKeyHex);
   const nodeEnv = process.env['NODE_ENV'] ?? 'development';
   const port = Number.parseInt(process.env['PORT'] ?? '3000', 10);
 
@@ -67,6 +82,7 @@ export async function startServerFromEnv(): Promise<{
     healthChecker,
     encryptionKey,
     nodeEnv,
+    realtimeHub,
     logger: true,
     onEventStored: async (event) => {
       await eventQueue.enqueue({ projectId: event.project_id, eventId: event.id });

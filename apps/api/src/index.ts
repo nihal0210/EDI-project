@@ -2,6 +2,7 @@ import { WATCHTOWER_VERSION } from '@watchtower/shared';
 
 export * from './db/index.js';
 export * from './crypto/secrets.js';
+export * from './auth/session.js';
 export * from './enrichment/geo.js';
 export * from './enrichment/ua.js';
 export * from './health.js';
@@ -14,6 +15,10 @@ export * from './detection/types.js';
 export * from './detection/rules.js';
 export * from './detection/risk.js';
 export * from './detection/engine.js';
+export * from './response/suggestedAction.js';
+export * from './response/webhooks.js';
+export * from './response/websocket.js';
+export * from './response/coordinator.js';
 export * from './app.js';
 
 export function getApiServiceName(): string {

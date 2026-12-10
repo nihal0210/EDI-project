@@ -1,4 +1,5 @@
-import type { EventRow, RepositoryRegistry } from '../db/index.js';
+import type { RiskStatus } from '@watchtower/shared';
+import type { AlertRow, EventRow, RepositoryRegistry } from '../db/index.js';
 import { computeUserRisk, severityFromRiskAndSignal, type RiskEvaluation } from './risk.js';
 import { createPhase5Rules } from './rules.js';
 import { createDetectorContext, type CandidateSignal, type Detector } from './types.js';
@@ -7,6 +8,9 @@ export interface DetectionOutcome {
   emittedSignals: CandidateSignal[];
   risk: RiskEvaluation | null;
   alertCreated: boolean;
+  createdAlert: AlertRow | null;
+  previousStatus: RiskStatus | null;
+  externalUid: string | null;
 }
 
 export class DetectionEngine {
@@ -42,7 +46,14 @@ export class DetectionEngine {
   public async processEvent(event: EventRow): Promise<DetectionOutcome> {
     const project = await this.repos.projects.getProjectById(event.project_id);
     if (!project) {
-      return { emittedSignals: [], risk: null, alertCreated: false };
+      return {
+        emittedSignals: [],
+        risk: null,
+        alertCreated: false,
+        createdAlert: null,
+        previousStatus: null,
+        externalUid: null,
+      };
     }
 
     const ctx = createDetectorContext(this.repos, project.id, event, project.settings);
@@ -89,8 +100,19 @@ export class DetectionEngine {
     }
 
     if (!event.user_id) {
-      return { emittedSignals, risk: null, alertCreated: false };
+      return {
+        emittedSignals,
+        risk: null,
+        alertCreated: false,
+        createdAlert: null,
+        previousStatus: null,
+        externalUid: null,
+      };
     }
+
+    const userBefore = await this.repos.entities.getMonitoredUserById(project.id, event.user_id);
+    const previousStatus = userBefore?.current_status ?? 'ACTIVE';
+    const externalUid = userBefore?.external_uid ?? null;
 
     const activeSignals = await this.repos.detection.listActiveSignals(
       project.id,
@@ -119,12 +141,13 @@ export class DetectionEngine {
     );
 
     let alertCreated = false;
+    let createdAlert: AlertRow | null = null;
     if (emittedSignals.length > 0) {
       const topSignal = emittedSignals.reduce((best, cur) =>
         cur.probability > best.probability ? cur : best,
       );
       const severity = severityFromRiskAndSignal(risk.score, topSignal.probability);
-      await this.repos.detection.createAlert({
+      createdAlert = await this.repos.detection.createAlert({
         project_id: project.id,
         user_id: event.user_id,
         rule_or_detector: topSignal.detector,
@@ -137,7 +160,14 @@ export class DetectionEngine {
       alertCreated = true;
     }
 
-    return { emittedSignals, risk, alertCreated };
+    return {
+      emittedSignals,
+      risk,
+      alertCreated,
+      createdAlert,
+      previousStatus,
+      externalUid,
+    };
   }
 
   /**
