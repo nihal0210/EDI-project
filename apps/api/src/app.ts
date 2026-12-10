@@ -1,4 +1,5 @@
 import Fastify, { type FastifyInstance } from 'fastify';
+import cors from '@fastify/cors';
 import { MAX_INGEST_PAYLOAD_BYTES } from '@watchtower/shared';
 import type { EventRow, RepositoryRegistry } from './db/index.js';
 import type { GeoResolver } from './enrichment/geo.js';
@@ -27,6 +28,13 @@ export function buildApp(options: BuildAppOptions): FastifyInstance {
     logger: options.logger ?? false,
     bodyLimit: MAX_INGEST_PAYLOAD_BYTES,
     trustProxy: options.trustProxy ?? false,
+  });
+
+  void app.register(cors, {
+    origin: true,
+    methods: ['GET', 'POST', 'PUT', 'PATCH', 'DELETE', 'OPTIONS'],
+    allowedHeaders: ['Content-Type', 'Authorization', 'X-Debug-IP'],
+    credentials: true,
   });
 
   const ingestionService = new IngestionService({

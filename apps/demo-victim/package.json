@@ -4,11 +4,27 @@
   "private": true,
   "type": "module",
   "scripts": {
+    "dev": "vite",
+    "build": "vite build",
     "typecheck": "tsc --noEmit",
-    "test": "vitest run",
-    "sandbox": "tsx src/sandbox.ts"
+    "test": "vitest run --exclude tests/integration/**",
+    "test:integration": "firebase emulators:exec --only auth --project watchtower-demo-victim \"vitest run tests/integration\"",
+    "sandbox": "tsx src/sandbox.ts",
+    "seed": "tsx src/seed.ts"
   },
   "dependencies": {
-    "@watchtower/shared": "0.1.0"
+    "@watchtower/sdk": "0.1.0",
+    "@watchtower/shared": "0.1.0",
+    "dotenv": "18.0.10",
+    "firebase": "13.5.0",
+    "firebase-admin": "14.6.0"
+  },
+  "devDependencies": {
+    "@types/pg": "8.23.1",
+    "@watchtower/api": "0.1.0",
+    "firebase-tools": "15.39.0",
+    "ioredis": "6.1.1",
+    "pg": "8.23.1",
+    "vite": "8.4.2"
   }
 }

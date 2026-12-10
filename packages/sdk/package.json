@@ -13,5 +13,8 @@
   },
   "dependencies": {
     "@watchtower/shared": "0.1.0"
+  },
+  "devDependencies": {
+    "fake-indexeddb": "6.2.9"
   }
 }

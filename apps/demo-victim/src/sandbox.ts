@@ -1,3 +1,12 @@
-import { getDemoVictimName } from './index.js';
+import { DEFAULT_DEMO_USERS, getDemoVictimName } from './index.js';
 
-console.log(`Sandbox check OK: ${getDemoVictimName()}`);
+console.log(
+  JSON.stringify(
+    {
+      package: getDemoVictimName(),
+      seededUsersDefined: DEFAULT_DEMO_USERS.map((u) => ({ uid: u.uid, email: u.email })),
+    },
+    null,
+    2,
+  ),
+);
