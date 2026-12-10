@@ -49,7 +49,12 @@ class MarkovSequenceModel:
             row_totals=plain_totals,
             p99_surprise=0.0,
         )
-        surprises = [model.score_sequence(seq) for seq in token_seqs]
+        surprises: list[float] = []
+        for seq in token_seqs:
+            surprises.append(model.score_sequence(seq))
+            end_limit = len(seq) - 1 if seq[-1] == "<END>" else len(seq)
+            for k in range(2, end_limit + 1):
+                surprises.append(model.score_sequence(seq[:k]))
         model.p99_surprise = float(np.percentile(surprises, 99)) if surprises else 0.0
         return model
 

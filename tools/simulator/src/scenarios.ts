@@ -14,6 +14,7 @@ export type SimulatorScenarioName =
   | 'bot_user_agent'
   | 'benign_two_devices_home'
   | 'benign_travel'
+  | 'benign_forgotten_password'
   | 'impossible_travel'
   | 'new_country'
   | 'credential_stuffing';
@@ -669,6 +670,56 @@ export function generateScenario(options: {
             user,
             start: new Date(baseMs - 3 * 3600_000).toISOString(),
             end: new Date(baseMs).toISOString(),
+            expected_signal: null,
+          },
+        ],
+      };
+    }
+
+    case 'benign_forgotten_password': {
+      // Two failed logins then a successful login from the same device and home city
+      const events: IngestEvent[] = [
+        {
+          event_id: rng.uuid(),
+          type: 'login_failed',
+          timestamp: new Date(baseMs).toISOString(),
+          external_uid: user,
+          session_id: 'sess-fp-1',
+          device_id: 'dev-fp-home',
+          status: 'failed',
+          error_code: 'auth/wrong-password',
+          source: 'sdk',
+        },
+        {
+          event_id: rng.uuid(),
+          type: 'login_failed',
+          timestamp: new Date(baseMs + 10_000).toISOString(),
+          external_uid: user,
+          session_id: 'sess-fp-1',
+          device_id: 'dev-fp-home',
+          status: 'failed',
+          error_code: 'auth/wrong-password',
+          source: 'sdk',
+        },
+        {
+          event_id: rng.uuid(),
+          type: 'login_success',
+          timestamp: new Date(baseMs + 25_000).toISOString(),
+          external_uid: user,
+          session_id: 'sess-fp-1',
+          device_id: 'dev-fp-home',
+          status: 'ok',
+          source: 'sdk',
+        },
+      ];
+      return {
+        transmissions: [{ debugIp: '203.0.113.10', userAgent: DEFAULT_UA, delayMs: 100, events }],
+        labels: [
+          {
+            scenario: 'benign_forgotten_password',
+            user,
+            start: new Date(baseMs).toISOString(),
+            end: new Date(baseMs + 25_000).toISOString(),
             expected_signal: null,
           },
         ],

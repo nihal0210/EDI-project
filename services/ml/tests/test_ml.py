@@ -154,6 +154,29 @@ class MlModelsTest(unittest.TestCase):
                 reloaded_score["sequence_surprise"], attack_scores[0]["sequence_surprise"]
             )
 
+    def test_in_progress_normal_prefix_does_not_trigger_sequence_surprise(self) -> None:
+        with tempfile.TemporaryDirectory() as tmpdir:
+            normal_train = make_normal_sessions(40, seed=42)
+            normal_eval = make_normal_sessions(5, seed=99)
+            app = create_app(model_dir=tmpdir)
+            client = TestClient(app)
+
+            train_resp = client.post(
+                "/train", json={"project_id": "proj-prefix", "sessions": normal_train}
+            )
+            self.assertEqual(train_resp.status_code, 200)
+
+            for sess in normal_eval:
+                for k in range(1, len(sess) + 1):
+                    prefix_score = client.post(
+                        "/score/session",
+                        json={"project_id": "proj-prefix", "events": sess[:k]},
+                    ).json()
+                    self.assertFalse(
+                        prefix_score["sequence_surprise_triggered"],
+                        f"False positive sequence_surprise on normal prefix length {k}: {prefix_score}",
+                    )
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -21,6 +21,7 @@
     "test:all": "npm run test --workspaces --if-present",
     "test:integration": "npm run test:integration --workspaces --if-present",
     "test:e2e": "npm run test:e2e -w @watchtower/dashboard",
+    "eval": "tsx apps/api/src/eval/runEval.ts",
     "verify": "npm run lint && npm run format:check && npm run typecheck && npm run test:all"
   },
   "devDependencies": {

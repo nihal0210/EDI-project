@@ -82,7 +82,7 @@ def extract_session_features(events: list[dict[str, Any]]) -> list[float]:
 
 
 def extract_sequence_tokens(events: list[dict[str, Any]]) -> list[str]:
-    """Return ordered sequence tokens '<event_type>:<resource_class>' with START/END markers."""
+    """Return ordered sequence tokens '<event_type>:<resource_class>' with START and optional END."""
     if not events:
         return []
     ordered = sorted(events, key=lambda e: parse_iso_ts(str(e.get("timestamp", "1970-01-01T00:00:00Z"))))
@@ -91,5 +91,8 @@ def extract_sequence_tokens(events: list[dict[str, Any]]) -> list[str]:
         ev_type = str(e.get("type", "unknown"))
         res_class = classify_resource(e.get("resource"))
         tokens.append(f"{ev_type}:{res_class}")
-    tokens.append("<END>")
+    # Only close with <END> once the session has logged out; in-progress prefixes should not be
+    # penalized for a premature <END> transition.
+    if ordered[-1].get("type") == "logout":
+        tokens.append("<END>")
     return tokens
