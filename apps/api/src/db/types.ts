@@ -173,6 +173,7 @@ export interface RiskReason {
   probability: number;
   decayed_probability: number;
   summary: string;
+  evidence?: Record<string, unknown>;
 }
 
 export interface RiskSnapshotRow {

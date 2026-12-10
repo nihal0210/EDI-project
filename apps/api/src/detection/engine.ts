@@ -1,13 +1,21 @@
 import type { RiskStatus } from '@watchtower/shared';
 import type { AlertRow, EventRow, RepositoryRegistry } from '../db/index.js';
 import { AccountSharingDetector } from './accountSharing.js';
+import { BaselineDetector, updateBaselinesForEvent } from './baselines.js';
+import { computeBlastRadiusEvidence, GraphAnalyticsDetector } from './graphAnalytics.js';
 import { computeUserRisk, severityFromRiskAndSignal, type RiskEvaluation } from './risk.js';
 import { createPhase5Rules } from './rules.js';
 import { ScrapingDetector } from './scraping.js';
 import { createDetectorContext, type CandidateSignal, type Detector } from './types.js';
 
 export function createDefaultDetectors(): Detector[] {
-  return [...createPhase5Rules(), new AccountSharingDetector(), new ScrapingDetector()];
+  return [
+    ...createPhase5Rules(),
+    new AccountSharingDetector(),
+    new ScrapingDetector(),
+    new BaselineDetector(),
+    new GraphAnalyticsDetector(),
+  ];
 }
 
 export interface DetectionOutcome {
@@ -31,17 +39,27 @@ export class DetectionEngine {
 
   private async isSuppressed(
     projectId: string,
-    userId: string,
+    targetUserId: string | null,
     candidate: CandidateSignal,
     asOf: Date,
   ): Promise<boolean> {
     if (candidate.suppress_seconds <= 0) return false;
-    const existing = await this.repos.detection.listSignals(projectId, userId);
+    const existing = targetUserId
+      ? await this.repos.detection.listSignals(projectId, targetUserId)
+      : await this.repos.detection.listSignals(projectId);
     const windowMs = candidate.suppress_seconds * 1000;
     const asOfMs = asOf.getTime();
+    const targetEntityType = candidate.entity_type ?? 'USER';
+    const targetEntityId = candidate.entity_id ?? targetUserId;
 
     const activeMatching = existing.filter((sig) => {
       if (sig.detector !== candidate.detector || sig.signal_type !== candidate.signal_type) {
+        return false;
+      }
+      if (
+        !targetUserId &&
+        (sig.entity_type !== targetEntityType || sig.entity_id !== targetEntityId)
+      ) {
         return false;
       }
       const diffMs = asOfMs - sig.created_at.getTime();
@@ -90,17 +108,19 @@ export class DetectionEngine {
     const maxAgeMinutes = project.settings.thresholds.signal_max_age_minutes;
     const expiresAt = new Date(event.ts.getTime() + maxAgeMinutes * 60_000);
 
+    const extraAffectedUsers = new Set<string>();
     for (const candidate of candidates) {
-      if (event.user_id) {
-        const suppressed = await this.isSuppressed(project.id, event.user_id, candidate, event.ts);
-        if (suppressed) continue;
-      }
+      const targetUserId =
+        candidate.target_user_id !== undefined ? candidate.target_user_id : event.user_id;
+
+      const suppressed = await this.isSuppressed(project.id, targetUserId, candidate, event.ts);
+      if (suppressed) continue;
 
       await this.repos.detection.insertSignal({
         project_id: project.id,
-        user_id: event.user_id,
+        user_id: targetUserId,
         entity_type: candidate.entity_type ?? 'USER',
-        entity_id: candidate.entity_id ?? event.user_id,
+        entity_id: candidate.entity_id ?? targetUserId,
         detector: candidate.detector,
         signal_type: candidate.signal_type,
         probability: candidate.probability,
@@ -112,14 +132,75 @@ export class DetectionEngine {
         },
       });
       emittedSignals.push(candidate);
+      if (targetUserId && targetUserId !== event.user_id) {
+        extraAffectedUsers.add(targetUserId);
+      }
+    }
+
+    // Update rolling user and project baselines AFTER evaluating against prior state
+    await updateBaselinesForEvent(this.repos, project.id, event);
+
+    // Recompute risk for any other users targeted by IP-level rules (e.g. G1 credential stuffing)
+    for (const affectedUid of extraAffectedUsers) {
+      const activeForOther = await this.repos.detection.listActiveSignals(
+        project.id,
+        affectedUid,
+        event.ts,
+        maxAgeMinutes,
+      );
+      const otherRisk = computeUserRisk(activeForOther, event.ts, {
+        halfLifeMinutes: project.settings.thresholds.risk_half_life_minutes,
+        maxAgeMinutes,
+      });
+      await this.repos.detection.insertRiskSnapshot({
+        project_id: project.id,
+        user_id: affectedUid,
+        ts: event.ts,
+        score: otherRisk.score,
+        status: otherRisk.status,
+        reasons: otherRisk.reasons,
+      });
+      await this.repos.entities.updateMonitoredUserRisk(
+        project.id,
+        affectedUid,
+        otherRisk.score,
+        otherRisk.status,
+      );
     }
 
     if (!event.user_id) {
+      let ipAlert: AlertRow | null = null;
+      if (emittedSignals.length > 0) {
+        const topSignal = emittedSignals.reduce((best, cur) =>
+          cur.probability > best.probability ? cur : best,
+        );
+        const pseudoScore = Math.round(topSignal.probability * 100);
+        const severity = severityFromRiskAndSignal(pseudoScore, topSignal.probability);
+        ipAlert = await this.repos.detection.createAlert({
+          project_id: project.id,
+          user_id: null,
+          rule_or_detector: topSignal.detector,
+          severity,
+          title: topSignal.summary,
+          reasons: [
+            {
+              signal: topSignal.signal_type,
+              detector: topSignal.detector,
+              probability: topSignal.probability,
+              decayed_probability: topSignal.probability,
+              summary: topSignal.summary,
+              evidence: topSignal.evidence,
+            },
+          ],
+          state: 'open',
+          created_at: event.ts,
+        });
+      }
       return {
         emittedSignals,
         risk: null,
-        alertCreated: false,
-        createdAlert: null,
+        alertCreated: ipAlert !== null,
+        createdAlert: ipAlert,
         previousStatus: null,
         externalUid: null,
       };
@@ -162,13 +243,26 @@ export class DetectionEngine {
         cur.probability > best.probability ? cur : best,
       );
       const severity = severityFromRiskAndSignal(risk.score, topSignal.probability);
+      const alertReasons = risk.reasons.map((r) => ({ ...r }));
+      if (risk.status === 'CRITICAL' && alertReasons[0]) {
+        const blastRadius = await computeBlastRadiusEvidence(
+          this.repos,
+          project.id,
+          event.user_id,
+          event.ts,
+        );
+        alertReasons[0] = {
+          ...alertReasons[0],
+          evidence: { blast_radius: blastRadius },
+        };
+      }
       createdAlert = await this.repos.detection.createAlert({
         project_id: project.id,
         user_id: event.user_id,
         rule_or_detector: topSignal.detector,
         severity,
         title: topSignal.summary,
-        reasons: risk.reasons,
+        reasons: alertReasons,
         state: 'open',
         created_at: event.ts,
       });

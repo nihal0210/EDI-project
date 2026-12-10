@@ -13,7 +13,10 @@ export type SimulatorScenarioName =
   | 'sequential_sweep'
   | 'bot_user_agent'
   | 'benign_two_devices_home'
-  | 'benign_travel';
+  | 'benign_travel'
+  | 'impossible_travel'
+  | 'new_country'
+  | 'credential_stuffing';
 
 export interface FixtureCity {
   name: string;
@@ -667,6 +670,130 @@ export function generateScenario(options: {
             start: new Date(baseMs - 3 * 3600_000).toISOString(),
             end: new Date(baseMs).toISOString(),
             expected_signal: null,
+          },
+        ],
+      };
+    }
+
+    case 'impossible_travel': {
+      // Pune -> London in 30 minutes (~7160 km / 0.5h = 14320 km/h > 800 km/h)
+      return {
+        transmissions: [
+          {
+            debugIp: '203.0.113.10',
+            userAgent: DEFAULT_UA,
+            delayMs: 100,
+            events: [
+              {
+                event_id: rng.uuid(),
+                type: 'login_success',
+                timestamp: new Date(baseMs - 30 * 60_000).toISOString(),
+                external_uid: user,
+                session_id: 'sess-it-1',
+                device_id: 'dev-it-1',
+                status: 'ok',
+                source: 'sdk',
+              },
+            ],
+          },
+          {
+            debugIp: '198.51.100.10',
+            userAgent: DEFAULT_UA,
+            delayMs: 100,
+            events: [
+              {
+                event_id: rng.uuid(),
+                type: 'login_success',
+                timestamp: new Date(baseMs).toISOString(),
+                external_uid: user,
+                session_id: 'sess-it-2',
+                device_id: 'dev-it-2',
+                status: 'ok',
+                source: 'sdk',
+              },
+            ],
+          },
+        ],
+        labels: [
+          {
+            scenario: 'impossible_travel',
+            user,
+            start: new Date(baseMs - 30 * 60_000).toISOString(),
+            end: new Date(baseMs).toISOString(),
+            expected_signal: 'impossible_travel',
+          },
+        ],
+      };
+    }
+
+    case 'new_country': {
+      // Build 21 historical events across 3 distinct days in Pune (IN), then login from London (GB)
+      const histEvents: IngestEvent[] = [];
+      for (let d = 3; d >= 1; d -= 1) {
+        for (let k = 0; k < 7; k += 1) {
+          histEvents.push({
+            event_id: rng.uuid(),
+            type: k === 0 ? 'login_success' : 'resource_access',
+            timestamp: new Date(baseMs - d * 86_400_000 + k * 60_000).toISOString(),
+            external_uid: user,
+            session_id: `sess-nc-d${String(d)}`,
+            device_id: 'dev-nc-home',
+            resource: `course1/item-${String(k)}`,
+            status: 'ok',
+            source: 'sdk',
+          });
+        }
+      }
+      const newCountryEv: IngestEvent = {
+        event_id: rng.uuid(),
+        type: 'login_success',
+        timestamp: new Date(baseMs).toISOString(),
+        external_uid: user,
+        session_id: 'sess-nc-gb',
+        device_id: 'dev-nc-home',
+        status: 'ok',
+        source: 'sdk',
+      };
+      return {
+        transmissions: [
+          { debugIp: '203.0.113.10', userAgent: DEFAULT_UA, delayMs: 100, events: histEvents },
+          { debugIp: '198.51.100.10', userAgent: DEFAULT_UA, delayMs: 100, events: [newCountryEv] },
+        ],
+        labels: [
+          {
+            scenario: 'new_country',
+            user,
+            start: new Date(baseMs).toISOString(),
+            end: new Date(baseMs).toISOString(),
+            expected_signal: 'new_country',
+          },
+        ],
+      };
+    }
+
+    case 'credential_stuffing': {
+      // Single attacker IP sending 5 failed logins for 5 distinct hashed identifiers
+      const events: IngestEvent[] = Array.from({ length: 5 }, (_, idx) => ({
+        event_id: rng.uuid(),
+        type: 'login_failed',
+        timestamp: new Date(baseMs + idx * 15_000).toISOString(),
+        ...(idx === 4 ? { external_uid: user } : {}),
+        session_id: `sess-cs-${String(idx)}`,
+        device_id: 'dev-cs-bot',
+        status: 'failed',
+        error_code: 'auth/wrong-password',
+        meta: { identifier_hash: String(idx + 1).padStart(16, '0') },
+        source: 'sdk',
+      }));
+      return {
+        transmissions: [{ debugIp: '198.51.100.11', userAgent: DEFAULT_UA, delayMs: 100, events }],
+        labels: [
+          {
+            scenario: 'credential_stuffing',
+            user,
+            start: new Date(baseMs).toISOString(),
+            end: new Date(baseMs + 60_000).toISOString(),
+            expected_signal: 'credential_stuffing',
           },
         ],
       };

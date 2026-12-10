@@ -605,6 +605,7 @@ class MemoryEventsRepository implements EventsRepository {
     projectId: string,
     filter?: {
       user_id?: string;
+      ip_id?: string;
       type?: EventType;
       from?: Date;
       to?: Date;
@@ -616,6 +617,7 @@ class MemoryEventsRepository implements EventsRepository {
       .filter((e) => {
         if (e.project_id !== projectId) return false;
         if (filter?.user_id && e.user_id !== filter.user_id) return false;
+        if (filter?.ip_id && e.ip_id !== filter.ip_id) return false;
         if (filter?.type && e.type !== filter.type) return false;
         if (filter?.from && e.ts.getTime() < filter.from.getTime()) return false;
         if (filter?.to && e.ts.getTime() > filter.to.getTime()) return false;

@@ -4,6 +4,7 @@ import { DEFAULT_PROJECT_SETTINGS, riskStatusFromScore } from '@watchtower/share
 import {
   computeUserRisk,
   createInMemoryRepositories,
+  createPhase5Rules,
   DetectionEngine,
   encryptSecret,
   FixtureResolver,
@@ -28,7 +29,7 @@ async function setupEngineEnv(settingsOverride?: (s: typeof DEFAULT_PROJECT_SETT
     settings,
     hmac_secret_encrypted: encryptSecret(generateProjectHmacSecret(), TEST_ENC_KEY),
   });
-  const engine = new DetectionEngine(repos);
+  const engine = new DetectionEngine(repos, createPhase5Rules());
   const queue = new InlineEventQueue(repos, {
     onEventProcessed: async (event) => {
       await engine.processEvent(event);

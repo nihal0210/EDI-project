@@ -194,6 +194,7 @@ export interface EventsRepository {
     projectId: string,
     filter?: {
       user_id?: string;
+      ip_id?: string;
       type?: EventType;
       from?: Date;
       to?: Date;

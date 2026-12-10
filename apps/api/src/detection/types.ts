@@ -1,5 +1,6 @@
 import type { EntityType, ProjectSettings } from '@watchtower/shared';
 import type {
+  BaselineRow,
   DeviceRow,
   EventRow,
   IpEntityRow,
@@ -14,6 +15,7 @@ export interface CandidateSignal {
   probability: number;
   entity_type?: EntityType;
   entity_id?: string | null;
+  target_user_id?: string | null;
   evidence: Record<string, unknown>;
   suppress_seconds: number;
   reemit_if_delta_at_least?: number;
@@ -26,9 +28,11 @@ export interface DetectorContext {
   settings: ProjectSettings;
   now: Date;
   listUserEventsInWindow(windowSeconds: number, asOf?: Date): Promise<EventRow[]>;
+  listIpEventsInWindow(ipId: string, windowSeconds: number, asOf?: Date): Promise<EventRow[]>;
   listUserDevices(): Promise<DeviceRow[]>;
   listUserSessions(): Promise<SessionRow[]>;
   listProjectIps(): Promise<ReadonlyMap<string, IpEntityRow>>;
+  getBaseline(userId: string | null, featureName: string): Promise<BaselineRow | null>;
   getIpEntity(ipId: string): Promise<IpEntityRow | null>;
   getSession(sessionId: string): Promise<SessionRow | null>;
   getDevice(deviceId: string): Promise<DeviceRow | null>;
@@ -84,6 +88,19 @@ export function createDetectorContext(
         limit: 1000,
       });
     },
+    async listIpEventsInWindow(
+      ipId: string,
+      windowSeconds: number,
+      asOf: Date = event.ts,
+    ): Promise<EventRow[]> {
+      const from = new Date(asOf.getTime() - windowSeconds * 1000);
+      return repos.events.listEvents(projectId, {
+        ip_id: ipId,
+        from,
+        to: asOf,
+        limit: 1000,
+      });
+    },
     async listUserDevices(): Promise<DeviceRow[]> {
       if (!event.user_id) return [];
       return repos.entities.listDevicesByUser(projectId, event.user_id);
@@ -94,6 +111,9 @@ export function createDetectorContext(
     },
     async listProjectIps(): Promise<ReadonlyMap<string, IpEntityRow>> {
       return loadIps();
+    },
+    async getBaseline(userId: string | null, featureName: string): Promise<BaselineRow | null> {
+      return repos.detection.getBaseline(projectId, userId, featureName);
     },
     async getIpEntity(ipId: string): Promise<IpEntityRow | null> {
       const map = await loadIps();

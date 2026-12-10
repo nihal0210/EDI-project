@@ -58,6 +58,9 @@ describe('@watchtower/simulator', () => {
       ['bot_user_agent', 'automation_user_agent'],
       ['benign_two_devices_home', null],
       ['benign_travel', null],
+      ['impossible_travel', 'impossible_travel'],
+      ['new_country', 'new_country'],
+      ['credential_stuffing', 'credential_stuffing'],
     ] as const;
 
     for (const [scenario, expectedSignal] of scenarios) {

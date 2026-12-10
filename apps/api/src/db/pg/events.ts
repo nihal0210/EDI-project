@@ -145,6 +145,7 @@ export class PgEventsRepository implements EventsRepository {
     projectId: string,
     filter?: {
       user_id?: string;
+      ip_id?: string;
       type?: EventType;
       from?: Date;
       to?: Date;
@@ -158,6 +159,11 @@ export class PgEventsRepository implements EventsRepository {
     if (filter?.user_id) {
       conditions.push(`user_id = $${String(idx)}`);
       params.push(filter.user_id);
+      idx += 1;
+    }
+    if (filter?.ip_id) {
+      conditions.push(`ip_id = $${String(idx)}`);
+      params.push(filter.ip_id);
       idx += 1;
     }
     if (filter?.type) {
