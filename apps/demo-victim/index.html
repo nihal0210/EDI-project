@@ -3,58 +3,304 @@
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <title>Watchtower Demo Victim — Course Portal</title>
+    <title>CloudLearn Academy — Member Portal</title>
     <style>
+      * {
+        box-sizing: border-box;
+      }
       body {
+        margin: 0;
         font-family:
+          Inter,
           system-ui,
           -apple-system,
           sans-serif;
-        max-width: 720px;
-        margin: 2rem auto;
-        padding: 0 1rem;
         background: #0f172a;
         color: #f8fafc;
+        min-height: 100vh;
+      }
+      .navbar {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 1rem;
+        padding: 0.9rem 1.75rem;
+        background: #111827;
+        border-bottom: 1px solid #1e293b;
+        position: sticky;
+        top: 0;
+        z-index: 20;
+      }
+      .brand {
+        display: flex;
+        align-items: center;
+        gap: 0.6rem;
+        font-weight: 700;
+        font-size: 1.05rem;
+        letter-spacing: -0.01em;
+      }
+      .brand-dot {
+        width: 28px;
+        height: 28px;
+        border-radius: 8px;
+        background: linear-gradient(135deg, #14b8a6, #0d9488);
+        color: #042f2e;
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        font-weight: 800;
+        font-size: 0.85rem;
+      }
+      .nav-links {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 0.4rem;
+      }
+      .nav-btn {
+        background: transparent;
+        color: #94a3b8;
+        border: 1px solid transparent;
+        padding: 0.45rem 0.85rem;
+        border-radius: 8px;
+        font-size: 0.85rem;
+        font-weight: 500;
+        cursor: pointer;
+      }
+      .nav-btn:hover {
+        color: #f8fafc;
+        background: #1e293b;
+      }
+      .nav-btn.active {
+        background: #0f766e;
+        color: #ffffff;
+      }
+      .user-pill {
+        display: flex;
+        align-items: center;
+        gap: 0.75rem;
+        font-size: 0.8rem;
+        color: #cbd5e1;
+      }
+      .uid-badge {
+        background: #1e293b;
+        border: 1px solid #334155;
+        padding: 0.25rem 0.55rem;
+        border-radius: 999px;
+        font-family: ui-monospace, monospace;
+        font-size: 0.75rem;
+        color: #5eead4;
+      }
+      .container {
+        max-width: 1020px;
+        margin: 2rem auto;
+        padding: 0 1.25rem 3rem;
+      }
+      .auth-wrap {
+        max-width: 440px;
+        margin: 4rem auto;
       }
       .card {
         background: #1e293b;
         border: 1px solid #334155;
-        border-radius: 10px;
-        padding: 1.25rem;
-        margin-bottom: 1rem;
+        border-radius: 14px;
+        padding: 1.5rem;
+        margin-bottom: 1.25rem;
       }
-      input,
-      button {
-        padding: 0.5rem 0.75rem;
-        border-radius: 6px;
-        border: 1px solid #475569;
-        margin-right: 0.5rem;
-        margin-bottom: 0.5rem;
-      }
-      input {
+      .tabs {
+        display: grid;
+        grid-template-columns: 1fr 1fr;
+        gap: 0.4rem;
         background: #0f172a;
+        padding: 0.3rem;
+        border-radius: 10px;
+        margin-bottom: 1.25rem;
+      }
+      .tab-btn {
+        background: transparent;
+        color: #94a3b8;
+        border: none;
+        padding: 0.55rem;
+        border-radius: 7px;
+        font-weight: 600;
+        font-size: 0.85rem;
+        cursor: pointer;
+      }
+      .tab-btn.active {
+        background: #1e293b;
         color: #f8fafc;
       }
-      button {
+      .field {
+        margin-bottom: 1rem;
+      }
+      .field label {
+        display: block;
+        font-size: 0.8rem;
+        font-weight: 500;
+        color: #cbd5e1;
+        margin-bottom: 0.35rem;
+      }
+      .input-wrap {
+        position: relative;
+        display: flex;
+        align-items: center;
+      }
+      input.control {
+        width: 100%;
+        padding: 0.65rem 0.85rem;
+        border-radius: 8px;
+        border: 1px solid #475569;
+        background: #0f172a;
+        color: #f8fafc;
+        font-size: 0.9rem;
+        outline: none;
+      }
+      input.control:focus {
+        border-color: #14b8a6;
+      }
+      input.control.with-eye {
+        padding-right: 2.6rem;
+      }
+      .eye-btn {
+        position: absolute;
+        right: 0.5rem;
+        background: transparent;
+        border: none;
+        color: #94a3b8;
+        cursor: pointer;
+        padding: 0.3rem;
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+      }
+      .eye-btn:hover {
+        color: #f8fafc;
+      }
+      .btn {
+        padding: 0.6rem 1rem;
+        border-radius: 8px;
+        font-weight: 600;
+        font-size: 0.85rem;
+        cursor: pointer;
+        border: 1px solid transparent;
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        gap: 0.4rem;
+      }
+      .btn-primary {
         background: #14b8a6;
         color: #042f2e;
-        font-weight: 600;
-        cursor: pointer;
-        border: none;
       }
-      button.secondary {
+      .btn-primary:hover {
+        background: #2dd4bf;
+      }
+      .btn-secondary {
         background: #334155;
         color: #f8fafc;
       }
-      .status {
-        font-family: monospace;
-        font-size: 0.9rem;
+      .btn-secondary:hover {
+        background: #475569;
+      }
+      .btn-danger {
+        background: rgba(220, 38, 38, 0.16);
+        color: #fca5a5;
+        border-color: rgba(220, 38, 38, 0.4);
+      }
+      .btn-full {
+        width: 100%;
+      }
+      .grid-2 {
+        display: grid;
+        grid-template-columns: repeat(auto-fit, minmax(260px, 1fr));
+        gap: 1rem;
+      }
+      .grid-3 {
+        display: grid;
+        grid-template-columns: repeat(auto-fit, minmax(200px, 1fr));
+        gap: 0.85rem;
+      }
+      .list-item {
+        background: #0f172a;
+        border: 1px solid #334155;
+        border-radius: 10px;
+        padding: 0.9rem 1rem;
+        cursor: pointer;
+        text-align: left;
+        color: #f8fafc;
+        width: 100%;
+      }
+      .list-item:hover,
+      .list-item.active {
+        border-color: #14b8a6;
+        background: #132136;
+      }
+      .muted {
         color: #94a3b8;
+        font-size: 0.82rem;
+      }
+      .status-banner {
+        margin-top: 0.85rem;
+        padding: 0.65rem 0.85rem;
+        border-radius: 8px;
+        font-size: 0.82rem;
+        border: 1px solid #334155;
+        background: #0f172a;
+        color: #cbd5e1;
+      }
+      .status-banner.error {
+        border-color: rgba(239, 68, 68, 0.5);
+        background: rgba(127, 29, 29, 0.3);
+        color: #fecaca;
+      }
+      .status-banner.ok {
+        border-color: rgba(20, 184, 166, 0.5);
+        background: rgba(17, 94, 89, 0.3);
+        color: #99f6e4;
+      }
+      .quick-pills {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 0.4rem;
+        margin-top: 0.6rem;
+      }
+      .pill {
+        font-size: 0.74rem;
+        padding: 0.25rem 0.6rem;
+        border-radius: 999px;
+        background: #0f172a;
+        border: 1px solid #334155;
+        color: #cbd5e1;
+        cursor: pointer;
+      }
+      .pill:hover {
+        border-color: #14b8a6;
+        color: #ffffff;
+      }
+      table {
+        width: 100%;
+        border-collapse: collapse;
+        font-size: 0.85rem;
+      }
+      th,
+      td {
+        text-align: left;
+        padding: 0.65rem 0.5rem;
+        border-bottom: 1px solid #334155;
+      }
+      th {
+        color: #94a3b8;
+        font-size: 0.75rem;
+        text-transform: uppercase;
+      }
+      video {
+        width: 100%;
+        border-radius: 10px;
+        background: #020617;
+        border: 1px solid #334155;
       }
     </style>
   </head>
   <body>
-    <h1>Demo Academy (Watchtower Monitored)</h1>
     <div id="app"></div>
     <script type="module" src="/src/main.ts"></script>
   </body>

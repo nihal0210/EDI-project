@@ -1,5 +1,5 @@
 import { useState, type SyntheticEvent } from 'react';
-import { Moon, ShieldCheck, Sun } from 'lucide-react';
+import { Eye, EyeOff, Moon, ShieldCheck, Sun } from 'lucide-react';
 import { ApiError } from '../lib/api.js';
 
 export interface LoginPageProps {
@@ -11,6 +11,7 @@ export interface LoginPageProps {
 export function LoginPage({ darkMode, onToggleDarkMode, onLogin }: LoginPageProps) {
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
+  const [showPassword, setShowPassword] = useState(false);
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -73,16 +74,29 @@ export function LoginPage({ darkMode, onToggleDarkMode, onLogin }: LoginPageProp
             <label htmlFor="login-password" className="mb-1 block text-xs font-medium">
               Password
             </label>
-            <input
-              id="login-password"
-              type="password"
-              required
-              value={password}
-              onChange={(e) => {
-                setPassword(e.target.value);
-              }}
-              className="w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm outline-none focus:border-teal-500 dark:border-slate-700 dark:bg-slate-950"
-            />
+            <div className="relative">
+              <input
+                id="login-password"
+                type={showPassword ? 'text' : 'password'}
+                required
+                value={password}
+                onChange={(e) => {
+                  setPassword(e.target.value);
+                }}
+                className="w-full rounded-lg border border-slate-300 bg-white py-2 pr-10 pl-3 text-sm outline-none focus:border-teal-500 dark:border-slate-700 dark:bg-slate-950"
+              />
+              <button
+                type="button"
+                aria-label={showPassword ? 'Hide secret value' : 'Reveal secret value'}
+                title={showPassword ? 'Hide password' : 'Show password'}
+                onClick={() => {
+                  setShowPassword((prev) => !prev);
+                }}
+                className="absolute inset-y-0 right-2 flex items-center text-slate-400 hover:text-slate-700 dark:hover:text-slate-200"
+              >
+                {showPassword ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
+              </button>
+            </div>
           </div>
 
           {error && (

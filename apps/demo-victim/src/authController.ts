@@ -14,7 +14,16 @@ export interface DemoAuthController {
   client: WatchtowerClient;
 }
 
-export function createDemoAuthController(auth: Auth, client: WatchtowerClient): DemoAuthController {
+export interface DemoAuthControllerOptions {
+  resolveExternalUid?: (email: string) => string | undefined;
+  onResolvedUid?: (email: string, uid: string) => void;
+}
+
+export function createDemoAuthController(
+  auth: Auth,
+  client: WatchtowerClient,
+  options?: DemoAuthControllerOptions,
+): DemoAuthController {
   client.attachFirebaseAuth({
     get currentUser() {
       return auth.currentUser ? { uid: auth.currentUser.uid } : null;
@@ -30,6 +39,7 @@ export function createDemoAuthController(auth: Auth, client: WatchtowerClient): 
     client,
     async signUp(email: string, password: string): Promise<UserCredential> {
       const cred = await createUserWithEmailAndPassword(auth, email, password);
+      options?.onResolvedUid?.(email, cred.user.uid);
       client.identify(cred.user.uid);
       client.track('signup', { external_uid: cred.user.uid, status: 'ok' });
       await client.flush();
@@ -40,7 +50,9 @@ export function createDemoAuthController(auth: Auth, client: WatchtowerClient): 
         (id, pwd) => signInWithEmailAndPassword(auth, id, pwd),
         email,
         password,
+        options?.resolveExternalUid,
       );
+      options?.onResolvedUid?.(email, cred.user.uid);
       await client.flush();
       return cred;
     },

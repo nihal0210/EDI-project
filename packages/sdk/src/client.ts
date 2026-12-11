@@ -241,13 +241,18 @@ export class WatchtowerClient {
     return unsubscribe;
   }
 
-  public async recordLoginFailure(errorCode: string, identifier?: string): Promise<void> {
+  public async recordLoginFailure(
+    errorCode: string,
+    identifier?: string,
+    externalUid?: string,
+  ): Promise<void> {
     try {
       const meta: Record<string, unknown> = {};
       if (identifier && identifier.trim().length > 0) {
         meta['identifier_hash'] = await hashIdentifier(identifier);
       }
       this.track('login_failed', {
+        ...(externalUid ? { external_uid: externalUid } : {}),
         status: 'failed',
         error_code: errorCode,
         meta: Object.keys(meta).length > 0 ? meta : undefined,
@@ -261,6 +266,7 @@ export class WatchtowerClient {
     signInFn: (identifier: string, password: string) => Promise<T>,
     identifier: string,
     password: string,
+    resolveExternalUid?: (identifier: string) => string | undefined,
   ): Promise<T> {
     try {
       return await signInFn(identifier, password);
@@ -272,7 +278,7 @@ export class WatchtowerClient {
         typeof (error as { code?: unknown }).code === 'string'
           ? (error as { code: string }).code
           : 'auth/login-failed';
-      await this.recordLoginFailure(errCode, identifier);
+      await this.recordLoginFailure(errCode, identifier, resolveExternalUid?.(identifier));
       await this.flush();
       throw error;
     }
