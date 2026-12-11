@@ -168,9 +168,29 @@ export function SettingsPage({
 
           <div className="flex items-center justify-between rounded-lg border border-slate-200 p-3 dark:border-slate-800">
             <span>R1 Failed Login Count Threshold</span>
-            <span className="font-mono font-bold">
-              {settings.thresholds.r1_repeated_failed_logins.count}
-            </span>
+            <select
+              aria-label="R1 Failed Login Count Threshold"
+              value={settings.thresholds.r1_repeated_failed_logins.count}
+              onChange={(e) => {
+                void handleToggleSetting({
+                  ...settings,
+                  thresholds: {
+                    ...settings.thresholds,
+                    r1_repeated_failed_logins: {
+                      ...settings.thresholds.r1_repeated_failed_logins,
+                      count: Number(e.target.value),
+                    },
+                  },
+                });
+              }}
+              className="rounded border border-slate-300 bg-white px-2 py-1 font-mono text-xs font-bold dark:border-slate-700 dark:bg-slate-950"
+            >
+              {[1, 2, 3, 4, 5, 7, 10].map((cnt) => (
+                <option key={cnt} value={cnt}>
+                  {cnt} failures
+                </option>
+              ))}
+            </select>
           </div>
         </div>
       </div>

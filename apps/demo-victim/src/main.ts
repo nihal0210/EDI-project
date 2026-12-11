@@ -428,7 +428,7 @@ function renderAuthView(appRoot: HTMLElement): void {
           authIsError = true;
           const baseMsg = err instanceof Error ? err.message : String(err);
           authMessage =
-            failedAttemptsCount >= 5
+            failedAttemptsCount >= 3
               ? `Sign in failed (${String(failedAttemptsCount)} attempts): ${baseMsg} — Security alert threshold reached.`
               : `Sign in failed (attempt ${String(failedAttemptsCount)}): ${baseMsg}`;
           renderAuthView(appRoot);
