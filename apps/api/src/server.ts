@@ -41,6 +41,9 @@ export async function startServerFromEnv(): Promise<{
   }
 
   const pool = new Pool({ connectionString: databaseUrl });
+  pool.on('error', (err) => {
+    console.error('[watchtower] pg pool idle client error:', err.message);
+  });
   const redis = new Redis(redisUrl);
   const repos = createPgRepositories(pool);
   const geoResolver = await createGeoResolver(
@@ -73,12 +76,22 @@ export async function startServerFromEnv(): Promise<{
     },
   });
   const decayTimer = setInterval(() => {
-    void detectionEngine.runDecayTick(new Date());
+    void detectionEngine.runDecayTick(new Date()).catch((err: unknown) => {
+      console.error(
+        '[watchtower] decay tick failed:',
+        err instanceof Error ? err.message : String(err),
+      );
+    });
   }, 60_000);
   decayTimer.unref();
   const retentionTimer = setInterval(
     () => {
-      void runPrivacyRetentionJob(repos, new Date());
+      void runPrivacyRetentionJob(repos, new Date()).catch((err: unknown) => {
+        console.error(
+          '[watchtower] retention job failed:',
+          err instanceof Error ? err.message : String(err),
+        );
+      });
     },
     24 * 60 * 60 * 1000,
   );
