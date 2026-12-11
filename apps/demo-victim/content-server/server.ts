@@ -60,7 +60,11 @@ function createFirebaseTokenVerifier(projectId: string): IdTokenVerifier {
   const auth = getAuth(adminApp);
   return async (idToken: string) => {
     const decoded = await auth.verifyIdToken(idToken);
-    return { uid: decoded.uid };
+    const displayName =
+      typeof decoded['name'] === 'string' && decoded['name'].trim().length > 0
+        ? decoded['name'].trim()
+        : null;
+    return { uid: displayName ?? decoded.uid };
   };
 }
 

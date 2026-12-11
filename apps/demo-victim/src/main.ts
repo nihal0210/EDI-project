@@ -41,11 +41,11 @@ function readUidMap(): Record<string, string> {
   }
 }
 
-function saveUidMapping(email: string, uid: string): void {
-  const key = email.trim().toLowerCase();
-  if (!key || !uid) return;
+function saveUidMapping(email: string, effectiveUid: string, firebaseUid?: string): void {
   const current = readUidMap();
-  current[key] = uid;
+  const key = email.trim().toLowerCase();
+  if (key && effectiveUid) current[key] = effectiveUid;
+  if (firebaseUid && effectiveUid) current[`fb:${firebaseUid}`] = effectiveUid;
   try {
     window.localStorage.setItem(UID_MAP_STORAGE_KEY, JSON.stringify(current));
   } catch {
@@ -53,8 +53,12 @@ function saveUidMapping(email: string, uid: string): void {
   }
 }
 
-function resolveKnownUid(email: string): string | undefined {
-  return readUidMap()[email.trim().toLowerCase()];
+function resolveKnownUid(email: string, firebaseUid?: string): string | undefined {
+  const map = readUidMap();
+  const byEmail = email.trim().toLowerCase();
+  if (byEmail && map[byEmail]) return map[byEmail];
+  if (firebaseUid && map[`fb:${firebaseUid}`]) return map[`fb:${firebaseUid}`];
+  return undefined;
 }
 
 const controller = createDemoAuthController(auth, wtClient, {
@@ -124,6 +128,8 @@ let authMessage = '';
 let authIsError = false;
 let failedAttemptsCount = 0;
 let isAuthSubmitting = false;
+let profileStatusMessage = '';
+let profileIsError = false;
 
 let activeTab: PortalTab = 'home';
 let activeResource = 'dashboard/home';
@@ -259,6 +265,14 @@ function renderAuthView(appRoot: HTMLElement): void {
         </p>
 
         <form id="auth-form">
+          ${
+            authMode === 'signup'
+              ? `<div class="field">
+                   <label for="signup-uid">User ID / Username</label>
+                   <input id="signup-uid" class="control" type="text" placeholder="e.g. nihal or examiner1" autocomplete="nickname" />
+                 </div>`
+              : ''
+          }
           <div class="field">
             <label for="email">Email Address</label>
             <input id="email" class="control" type="email" required placeholder="alice@demo.test" autocomplete="username" />
@@ -315,12 +329,24 @@ function renderAuthView(appRoot: HTMLElement): void {
     </main>
   `;
 
+  const signupUidEl = document.getElementById('signup-uid') as HTMLInputElement | null;
   const emailEl = document.getElementById('email') as HTMLInputElement;
   const passEl = document.getElementById('password') as HTMLInputElement;
   const feedbackEl = document.getElementById('auth-feedback') as HTMLElement;
   if (authMessage) {
     feedbackEl.textContent = authMessage;
   }
+
+  let uidManuallyEdited = false;
+  signupUidEl?.addEventListener('input', () => {
+    uidManuallyEdited = signupUidEl.value.trim().length > 0;
+  });
+  emailEl.addEventListener('input', () => {
+    if (signupUidEl && !uidManuallyEdited) {
+      const prefix = emailEl.value.split('@')[0] ?? '';
+      signupUidEl.value = prefix.replace(/[^a-zA-Z0-9_-]+/g, '_').toLowerCase();
+    }
+  });
 
   document.getElementById('tab-login')?.addEventListener('click', () => {
     authMode = 'login';
@@ -339,10 +365,13 @@ function renderAuthView(appRoot: HTMLElement): void {
   document.getElementById('btn-toggle-eye')?.addEventListener('click', () => {
     const savedEmail = emailEl.value;
     const savedPass = passEl.value;
+    const savedUid = signupUidEl?.value ?? '';
     showPassword = !showPassword;
     renderAuthView(appRoot);
     (document.getElementById('email') as HTMLInputElement).value = savedEmail;
     (document.getElementById('password') as HTMLInputElement).value = savedPass;
+    const nextUidEl = document.getElementById('signup-uid') as HTMLInputElement | null;
+    if (nextUidEl) nextUidEl.value = savedUid;
   });
 
   document.querySelectorAll<HTMLButtonElement>('[data-fill-email]').forEach((btn) => {
@@ -367,8 +396,9 @@ function renderAuthView(appRoot: HTMLElement): void {
       submitBtn.textContent = authMode === 'login' ? 'Signing in...' : 'Creating account...';
     }
     if (authMode === 'signup') {
+      const preferredUid = signupUidEl?.value ?? '';
       void controller
-        .signUp(email, password)
+        .signUp(email, password, preferredUid)
         .then(() => {
           isAuthSubmitting = false;
           authMode = 'login';
@@ -680,7 +710,15 @@ function renderTabBody(container: HTMLElement, userEmail: string, userUid: strin
         ${
           settingsSubPage === 'account/profile'
             ? `<h3 style="margin:0 0 0.5rem;">Account Profile</h3>
-               <p class="muted">Email: <strong id="set-email"></strong> · User ID: <span class="uid-badge" id="set-uid"></span></p>`
+               <p class="muted" style="margin:0 0 1rem;">Email: <strong id="set-email"></strong> · Current User ID: <span class="uid-badge" id="set-uid"></span></p>
+               <form id="profile-uid-form" style="max-width: 380px;">
+                 <div class="field">
+                   <label for="input-update-uid">Update User ID / Username</label>
+                   <input id="input-update-uid" class="control" type="text" required minlength="2" maxlength="32" />
+                 </div>
+                 <button id="btn-save-uid" type="submit" class="btn btn-primary">Update User ID</button>
+               </form>
+               <div id="profile-feedback" class="status-banner ${profileIsError ? 'error' : profileStatusMessage ? 'ok' : ''}" style="${profileStatusMessage ? '' : 'display:none;'}"></div>`
             : settingsSubPage === 'config/settings'
               ? `<h3 style="margin:0 0 0.5rem;">Platform System Configuration (<code>config/settings</code>)</h3>
                  <p class="muted">Sensitive configuration route — opening this after failed logins triggers Watchtower's R4 Compromise Chain detector.</p>
@@ -692,8 +730,30 @@ function renderTabBody(container: HTMLElement, userEmail: string, userUid: strin
     `;
     const eEl = document.getElementById('set-email');
     const uEl = document.getElementById('set-uid');
+    const updateUidInput = document.getElementById('input-update-uid') as HTMLInputElement | null;
+    const profileFb = document.getElementById('profile-feedback');
     if (eEl) eEl.textContent = userEmail;
     if (uEl) uEl.textContent = userUid;
+    if (updateUidInput) updateUidInput.value = userUid;
+    if (profileFb && profileStatusMessage) profileFb.textContent = profileStatusMessage;
+
+    document.getElementById('profile-uid-form')?.addEventListener('submit', (e) => {
+      e.preventDefault();
+      const nextUid = updateUidInput?.value ?? '';
+      void controller
+        .updateUserId(nextUid)
+        .then((savedUid) => {
+          lastRegisteredUid = savedUid;
+          profileIsError = false;
+          profileStatusMessage = `User ID updated to "${savedUid}". Future events and Watchtower graph entries will show this ID.`;
+          renderPortalApp();
+        })
+        .catch((err: unknown) => {
+          profileIsError = true;
+          profileStatusMessage = err instanceof Error ? err.message : String(err);
+          renderPortalApp();
+        });
+    });
 
     container.querySelectorAll<HTMLButtonElement>('[data-settings]').forEach((btn) => {
       btn.addEventListener('click', () => {
@@ -770,7 +830,8 @@ function renderPortalApp(): void {
     return;
   }
 
-  const userEmail = user.email ?? `${user.uid}@demo.test`;
+  const effectiveUid = controller.getEffectiveUid(user) ?? user.uid;
+  const userEmail = user.email ?? `${effectiveUid}@demo.test`;
 
   appRoot.innerHTML = `
     <header class="navbar">
@@ -804,7 +865,7 @@ function renderPortalApp(): void {
   const navUid = document.getElementById('nav-uid');
   const routeLabel = document.getElementById('active-route-label');
   if (navEmail) navEmail.textContent = userEmail;
-  if (navUid) navUid.textContent = user.uid;
+  if (navUid) navUid.textContent = effectiveUid;
   if (routeLabel) routeLabel.textContent = activeResource;
 
   appRoot.querySelectorAll<HTMLButtonElement>('[data-nav]').forEach((btn) => {
@@ -819,22 +880,26 @@ function renderPortalApp(): void {
     activeTab = 'home';
     activeResource = 'dashboard/home';
     authMode = 'login';
+    profileStatusMessage = '';
+    profileIsError = false;
     void controller.logOut();
   });
 
   const bodyEl = document.getElementById('portal-body');
   if (bodyEl) {
-    renderTabBody(bodyEl, userEmail, user.uid);
+    renderTabBody(bodyEl, userEmail, effectiveUid);
   }
 }
 
 auth.onAuthStateChanged((user) => {
   if (user) {
+    const effectiveUid = controller.getEffectiveUid(user) ?? user.uid;
     if (user.email) {
-      saveUidMapping(user.email, user.uid);
+      saveUidMapping(user.email, effectiveUid, user.uid);
     }
-    if (lastRegisteredUid !== user.uid) {
-      lastRegisteredUid = user.uid;
+    if (lastRegisteredUid !== effectiveUid) {
+      lastRegisteredUid = effectiveUid;
+      wtClient.identify(effectiveUid);
       wtClient.registerDevice({ app: 'cloudlearn-portal' });
       visitedHistory = [{ time: new Date().toLocaleTimeString(), resource: 'dashboard/home' }];
       wtClient.track('resource_access', { resource: 'dashboard/home', status: 'ok' });
